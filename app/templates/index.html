@@ -56,6 +56,10 @@
           <label>Beskrivning
             <input name="beskrivning" placeholder="Stationära datorn, RTX 3080 Ti">
           </label>
+          <label>Värd <small class="muted">(valfri - endpoints på samma värd delar anspråk)</small>
+            <input name="vard" placeholder="rasmus-dator3"
+                   pattern="[a-z0-9][a-z0-9-]*" maxlength="32">
+          </label>
           <label>Tjänsttyp
             <select name="typ">
               <option value="ollama" selected>ollama</option>

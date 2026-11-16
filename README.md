@@ -268,6 +268,21 @@ sig självt vid utgångstiden, så ett glömt anspråk låser inte maskinen.
 Läsvägen rör aldrig nätverket, så en session kan fråga före varje batch.
 Ett eget anspråk går att förlänga genom att ta det igen med samma ägare.
 
+Anspråket gäller värden, inte endpointen. Ollama och whisper på samma maskin
+delar grafikminnet, så de ska dela anspråk. Varje endpoint pekar på en värd
+(`vard`), som är endpointens namn om inget annat anges. Registrera en andra
+tjänst på samma maskin med den första endpointens värd:
+
+```sh
+curl -X POST .../api/ollama/endpoints -H 'Content-Type: application/json' \
+  -d '{"name": "dator3-whisper", "url": "http://...:9000", "typ": "whisper", "vard": "rasmus-dator3"}'
+```
+
+Därefter ger ett anspråk via `dator3-whisper` 409 för en annan ägare via
+`rasmus-dator3`, och tvärtom. Modelljobbens automatiska anspråk följer med,
+eftersom de går via endpointnamnet. Anspråks-API:t är oförändrat och svarar
+också med `vard`.
+
 ## API-översikt
 
 Interaktiv API-dokumentation: http://ubuntu-ai:8890/api/docs
@@ -288,10 +303,10 @@ Interaktiv API-dokumentation: http://ubuntu-ai:8890/api/docs
 | GET | /api/ollama/active | Aktiv ollama-endpoint: {name, url}. Ingen nätverkstrafik |
 | GET | /api/ollama/active/{typ} | Aktiv endpoint för en tjänsttyp (`ollama`, `whisper`). 404 vid okänd typ, 503 om ingen är aktiv |
 | GET | /api/ollama/endpoints | Alla endpoints. `?probe=1` ger liveness, modellista, vad som är laddat (GPU-andel, kontext, tid kvar) och ollama-version |
-| POST | /api/ollama/endpoints | Lägg till eller uppdatera endpoint (`typ`: ollama eller whisper, `stopgap: true` märker den som tillfällig) |
-| GET | /api/ollama/endpoints/{name}/claim | Är någon igång på maskinen? Ren DB-läsning |
-| POST | /api/ollama/endpoints/{name}/claim | Ta rådgivande anspråk (`agare`, `minuter`, `notis`). 409 om någon annan hunnit före |
-| DELETE | /api/ollama/endpoints/{name}/claim | Släpp anspråket. `?agare=` släpper bara det egna |
+| POST | /api/ollama/endpoints | Lägg till eller uppdatera endpoint (`typ`: ollama eller whisper, `vard`: värden anspråken delas på, `stopgap: true` märker den som tillfällig) |
+| GET | /api/ollama/endpoints/{name}/claim | Är någon igång på endpointens värd? Ren DB-läsning |
+| POST | /api/ollama/endpoints/{name}/claim | Ta rådgivande anspråk på endpointens värd (`agare`, `minuter`, `notis`). 409 om någon annan hunnit före, även via en annan endpoint på samma värd |
+| DELETE | /api/ollama/endpoints/{name}/claim | Släpp värdens anspråk. `?agare=` släpper bara det egna |
 | POST | /api/ollama/active | Växla aktiv endpoint inom dess typ |
 | DELETE | /api/ollama/endpoints/{name} | Ta bort endpoint (inte den aktiva i sin typ) |
 | GET | /api/todos | Öppna todos per backlog-projekt |

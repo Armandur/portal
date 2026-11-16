@@ -48,12 +48,13 @@ function varaktighet(minuter) {
   return rest ? `${timmar} h ${rest} min` : `${timmar} h`;
 }
 
+// Anspråket gäller värden, så det syns på varje endpoint som delar den.
 function renderAnsprak(ep) {
   if (!ep.ansprak) return "";
   const a = ep.ansprak;
   const notis = a.notis ? ` - ${a.notis}` : "";
   return `<p class="ollama-ansprak">
-    <strong>${escapeHtml(a.agare)}</strong> kör här
+    <strong>${escapeHtml(a.agare)}</strong> kör på värden ${escapeHtml(ep.vard)}
     <span class="muted">${escapeHtml(varaktighet(a.minuter_kvar))} kvar${escapeHtml(notis)}</span>
   </p>`;
 }
@@ -68,9 +69,9 @@ function renderEndpoints(endpoints) {
       const aktiv = ep.is_active;
       const anspraksknapp = ep.ansprak
         ? `<button type="button" class="outline secondary ollama-slapp" data-name="${name}"
-                   >Släpp anspråk</button>`
+                   data-vard="${escapeHtml(ep.vard)}">Släpp anspråk</button>`
         : `<button type="button" class="outline ollama-ta" data-name="${name}"
-                   >Ta anspråk</button>`;
+                   data-vard="${escapeHtml(ep.vard)}">Ta anspråk</button>`;
       const typ = escapeHtml(ep.typ);
       const knapp = aktiv
         ? `<span class="badge doing">Aktiv ${typ}</span>`
@@ -88,6 +89,7 @@ function renderEndpoints(endpoints) {
           ${ollamaBadge(ep)}
         </div>
         <p class="muted">${escapeHtml(ep.description || "")}</p>
+        <p class="ollama-vard muted">Värd: ${escapeHtml(ep.vard)}</p>
         <p><code>${escapeHtml(ep.url)}</code>${
           ep.version ? ` <small class="muted">ollama ${escapeHtml(ep.version)}</small>` : ""
         }</p>
@@ -140,13 +142,13 @@ OLLAMA_LIST.addEventListener("click", async (event) => {
         `/api/ollama/endpoints/${encodeURIComponent(ta.dataset.name)}/claim`,
         { method: "POST", body: JSON.stringify({ agare, minuter: 60 }) }
       );
-      ollamaMelding(`${svar.ansprak.agare} har ${ta.dataset.name} i 60 minuter.`);
+      ollamaMelding(`${svar.ansprak.agare} har värden ${svar.vard} i 60 minuter.`);
     } else if (slapp) {
       await apiFetch(
         `/api/ollama/endpoints/${encodeURIComponent(slapp.dataset.name)}/claim`,
         { method: "DELETE" }
       );
-      ollamaMelding(`Anspråket på ${slapp.dataset.name} släppt.`);
+      ollamaMelding(`Anspråket på värden ${slapp.dataset.vard} släppt.`);
     } else {
       await apiFetch(`/api/ollama/endpoints/${encodeURIComponent(del.dataset.name)}`, {
         method: "DELETE",
@@ -172,6 +174,7 @@ document.getElementById("ollama-form").addEventListener("submit", async (event) 
         url: form.url.value,
         description: form.beskrivning.value,
         typ: form.typ.value,
+        vard: form.vard.value || null,
       }),
     });
     form.reset();

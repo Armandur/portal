@@ -8,6 +8,11 @@ Varje endpoint har en tjänsttyp (`TYPER`), och varje typ har sin egen aktiva
 rad. Den gamla vägen svarar bara med ollama, eftersom varje klient där bygger
 `{url}/api/chat` på svaret och skulle gå sönder av en whisper-adress.
 
+Anspråken sitter på värden, inte på endpointen. Ollama och whisper på samma
+maskin delar grafikminnet, så ett anspråk via den ena gäller också den andra.
+Varje endpoint pekar på en värd (`vard`), som är endpointens namn om inget
+annat anges.
+
 Läsvägen är en ren databasuppslagning utan nätverksanrop. Varje LLM-anrop i
 varje projekt passerar den, så den får inte betala för en hälsokoll.
 Livskontrollen ligger i `probe()`, som bara kortet anropar.
@@ -45,6 +50,15 @@ class AnsprakUpptaget(OllamaError):
     """Någon annan har ett levande anspråk."""
 
 
+# Anspråket hämtas från värden. Kolumnerna räknas upp, eftersom äldre
+# databaser har kvar oanvända anspråkskolumner på endpointraden.
+_SELECT = (
+    "SELECT e.name, e.url, e.description, e.is_active, e.stopgap, e.typ, e.vard,"
+    " v.claimed_by, v.claimed_until, v.claim_note"
+    " FROM ollama_endpoints e LEFT JOIN ollama_vardar v ON v.name = e.vard"
+)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -52,14 +66,14 @@ def _now() -> str:
 MAX_ANSPRAK_MINUTER = 24 * 60
 
 
-def _ansprak(row: sqlite3.Row) -> dict | None:
+def _ansprak(row: sqlite3.Row | None) -> dict | None:
     """Aktivt anspråk, eller None om det saknas eller gått ut.
 
     Anspråket är rådgivande, precis som filanspråken i `arbetar`. Det hindrar
     ingen från att skicka jobb - det talar om att någon annan är igång, och
     upphör av sig självt så ett glömt anspråk inte låser maskinen för alltid.
     """
-    if not row["claimed_by"] or not row["claimed_until"]:
+    if row is None or not row["claimed_by"] or not row["claimed_until"]:
         return None
     try:
         slut = datetime.fromisoformat(row["claimed_until"])
@@ -84,6 +98,7 @@ def _row(row: sqlite3.Row) -> dict:
         "is_active": bool(row["is_active"]),
         "stopgap": bool(row["stopgap"]),
         "typ": row["typ"],
+        "vard": row["vard"],
         "ansprak": _ansprak(row),
     }
 
@@ -130,16 +145,16 @@ def ensure_seed() -> None:
         now = _now()
         conn.execute(
             "INSERT INTO ollama_endpoints"
-            " (name, url, description, is_active, created_at, updated_at)"
-            " VALUES (?, ?, ?, 1, ?, ?)",
-            (name, url, desc, now, now),
+            " (name, url, description, is_active, vard, created_at, updated_at)"
+            " VALUES (?, ?, ?, 1, ?, ?, ?)",
+            (name, url, desc, name, now, now),
         )
 
 
 def list_endpoints() -> list[dict]:
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT * FROM ollama_endpoints ORDER BY typ, is_active DESC, name"
+            f"{_SELECT} ORDER BY e.typ, e.is_active DESC, e.name"
         ).fetchall()
     return [_row(r) for r in rows]
 
@@ -148,8 +163,7 @@ def get_active(typ: str = "ollama") -> dict | None:
     """Aktiv endpoint för en tjänsttyp. Ren databasläsning, inget nätverk."""
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT * FROM ollama_endpoints WHERE is_active = 1 AND typ = ?"
-            " ORDER BY name LIMIT 1",
+            f"{_SELECT} WHERE e.is_active = 1 AND e.typ = ? ORDER BY e.name LIMIT 1",
             (typ,),
         ).fetchone()
     return _row(row) if row else None
@@ -186,28 +200,33 @@ def add_endpoint(
     description: str | None = None,
     stopgap: bool = False,
     typ: str | None = None,
+    vard: str | None = None,
 ) -> dict:
     """Lägger till eller uppdaterar en endpoint.
 
     Utelämnad typ betyder ollama för en ny rad och oförändrad typ för en
-    befintlig. Den första raden av en typ blir aktiv, så varje typ som finns
-    också har ett svar.
+    befintlig. Utelämnad värd betyder endpointens namn för en ny rad och
+    oförändrad värd för en befintlig, så en uppdatering inte tyst bryter
+    ett delat anspråk. Den första raden av en typ blir aktiv, så varje typ
+    som finns också har ett svar.
     """
     name = validate_name(name)
     url = normalize_url(url)
     typ = validate_typ(typ) if typ is not None else None
+    vard = validate_name(vard) if vard else None
     now = _now()
     desc = (description or "").strip() or None
     with get_conn() as conn:
         befintlig = conn.execute(
-            "SELECT typ, is_active FROM ollama_endpoints WHERE name = ?", (name,)
+            "SELECT typ, is_active, vard FROM ollama_endpoints WHERE name = ?", (name,)
         ).fetchone()
         if befintlig is None:
             typ = typ or "ollama"
             conn.execute(
                 "INSERT INTO ollama_endpoints (name, url, description, is_active,"
-                " stopgap, typ, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?, ?)",
-                (name, url, desc, int(stopgap), typ, now, now),
+                " stopgap, typ, vard, created_at, updated_at)"
+                " VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)",
+                (name, url, desc, int(stopgap), typ, vard or name, now, now),
             )
         else:
             if typ and typ != befintlig["typ"] and befintlig["is_active"]:
@@ -218,8 +237,8 @@ def add_endpoint(
             typ = typ or befintlig["typ"]
             conn.execute(
                 "UPDATE ollama_endpoints SET url = ?, description = ?, stopgap = ?,"
-                " typ = ?, updated_at = ? WHERE name = ?",
-                (url, desc, int(stopgap), typ, now, name),
+                " typ = ?, vard = ?, updated_at = ? WHERE name = ?",
+                (url, desc, int(stopgap), typ, vard or befintlig["vard"], now, name),
             )
         if not conn.execute(
             "SELECT 1 FROM ollama_endpoints WHERE is_active = 1 AND typ = ?", (typ,)
@@ -228,9 +247,7 @@ def add_endpoint(
                 "UPDATE ollama_endpoints SET is_active = 1 WHERE name = ?", (name,)
             )
     with get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM ollama_endpoints WHERE name = ?", (name,)
-        ).fetchone()
+        row = conn.execute(f"{_SELECT} WHERE e.name = ?", (name,)).fetchone()
     return _row(row)
 
 
@@ -252,30 +269,44 @@ def delete_endpoint(name: str) -> bool:
     return True
 
 
+def vard_for(name: str) -> str:
+    """Värden en endpoint pekar på. Anspråken gäller värden."""
+    name = validate_name(name)
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT vard FROM ollama_endpoints WHERE name = ?", (name,)
+        ).fetchone()
+    if row is None:
+        raise OkandEndpoint(f"Ingen endpoint med namnet '{name}' finns.")
+    return row["vard"]
+
+
+def _las_vard(vard: str) -> dict | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM ollama_vardar WHERE name = ?", (vard,)
+        ).fetchone()
+    return _ansprak(row)
+
+
 def las_ansprak(name: str) -> dict | None:
-    """Anspråket på en endpoint. Ren databasläsning, ingen nätverkstrafik.
+    """Anspråket på endpointens värd. Ren databasläsning, ingen nätverkstrafik.
 
     En session som frågar "är någon igång?" före varje batch ska inte betala
     en rundtur till ollama-värden för svaret.
     """
-    name = validate_name(name)
-    with get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM ollama_endpoints WHERE name = ?", (name,)
-        ).fetchone()
-    if row is None:
-        raise OkandEndpoint(f"Ingen endpoint med namnet '{name}' finns.")
-    return _ansprak(row)
+    return _las_vard(vard_for(name))
 
 
 def gor_ansprak(name: str, agare: str, minuter: int, notis: str | None = None) -> dict:
-    """Tar anspråk på en endpoint. Skriver över ett utgånget anspråk.
+    """Tar anspråk på endpointens värd. Skriver över ett utgånget anspråk.
 
     Ett levande anspråk från någon annan avvisas - inte för att spärra
     maskinen, utan för att två sessioner som båda tror sig äga den är värre
-    än en som får veta att den ska vänta.
+    än en som får veta att den ska vänta. Anspråket gäller alla endpoints
+    på samma värd.
     """
-    name = validate_name(name)
+    vard = vard_for(name)
     agare = (agare or "").strip()
     if not agare:
         raise OllamaError("Anspråket behöver en ägare - vem är det som kör?")
@@ -286,38 +317,41 @@ def gor_ansprak(name: str, agare: str, minuter: int, notis: str | None = None) -
             f"Anspråket måste gälla mellan 1 och {MAX_ANSPRAK_MINUTER} minuter."
         )
 
-    befintligt = las_ansprak(name)
+    befintligt = _las_vard(vard)
     if befintligt and befintligt["agare"] != agare:
         raise AnsprakUpptaget(
-            f"{befintligt['agare']} har anspråk på {name} i "
+            f"{befintligt['agare']} har anspråk på värden {vard} i "
             f"{befintligt['minuter_kvar']} minuter till."
         )
 
     till = (datetime.now(timezone.utc) + timedelta(minutes=minuter)).isoformat()
     with get_conn() as conn:
         conn.execute(
-            "UPDATE ollama_endpoints SET claimed_by = ?, claimed_until = ?,"
-            " claim_note = ?, updated_at = ? WHERE name = ?",
-            (agare, till, (notis or "").strip() or None, _now(), name),
+            "INSERT INTO ollama_vardar"
+            " (name, claimed_by, claimed_until, claim_note, updated_at)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET"
+            " claimed_by = excluded.claimed_by, claimed_until = excluded.claimed_until,"
+            " claim_note = excluded.claim_note, updated_at = excluded.updated_at",
+            (vard, agare, till, (notis or "").strip() or None, _now()),
         )
-    return las_ansprak(name)
+    return _las_vard(vard)
 
 
 def slapp_ansprak(name: str, agare: str | None = None) -> bool:
-    """Släpper anspråket. Med ägare angiven släpps bara det egna."""
-    name = validate_name(name)
-    befintligt = las_ansprak(name)
+    """Släpper anspråket på endpointens värd. Med ägare släpps bara det egna."""
+    vard = vard_for(name)
+    befintligt = _las_vard(vard)
     if befintligt is None:
         return False
     if agare and befintligt["agare"] != agare:
         raise AnsprakUpptaget(
-            f"Anspråket tillhör {befintligt['agare']}, inte {agare}."
+            f"Anspråket på värden {vard} tillhör {befintligt['agare']}, inte {agare}."
         )
     with get_conn() as conn:
         conn.execute(
-            "UPDATE ollama_endpoints SET claimed_by = NULL, claimed_until = NULL,"
+            "UPDATE ollama_vardar SET claimed_by = NULL, claimed_until = NULL,"
             " claim_note = NULL, updated_at = ? WHERE name = ?",
-            (_now(), name),
+            (_now(), vard),
         )
     return True
 

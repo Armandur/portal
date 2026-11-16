@@ -56,10 +56,18 @@ CREATE TABLE IF NOT EXISTS ollama_endpoints (
     is_active INTEGER NOT NULL DEFAULT 0,
     stopgap INTEGER NOT NULL DEFAULT 0,
     typ TEXT NOT NULL DEFAULT 'ollama',
+    vard TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+-- Anspråken sitter på värden, så endpoints på samma maskin delar dem.
+-- En rad uppstår första gången någon tar anspråk på värden.
+CREATE TABLE IF NOT EXISTS ollama_vardar (
+    name TEXT PRIMARY KEY,
     claimed_by TEXT,
     claimed_until TEXT,
     claim_note TEXT,
-    created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 
@@ -110,6 +118,28 @@ def _migrate_port_nullable(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE services_old")
 
 
+def _flytta_ansprak_till_vard(conn: sqlite3.Connection) -> None:
+    """Flyttar anspråk från endpointraderna till värdtabellen. Idempotent.
+
+    Anspråken satt förut på endpointen. Kolumnerna ligger kvar i äldre
+    databaser, och ett levande anspråk där ska överleva bytet. Efter
+    flytten är kolumnerna tomma, så nästa start har inget att flytta.
+    """
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(ollama_endpoints)")}
+    if "claimed_by" not in cols:
+        return
+    conn.execute(
+        "INSERT OR IGNORE INTO ollama_vardar"
+        " (name, claimed_by, claimed_until, claim_note, updated_at)"
+        " SELECT vard, claimed_by, claimed_until, claim_note, updated_at"
+        " FROM ollama_endpoints WHERE claimed_by IS NOT NULL"
+    )
+    conn.execute(
+        "UPDATE ollama_endpoints SET claimed_by = NULL, claimed_until = NULL,"
+        " claim_note = NULL WHERE claimed_by IS NOT NULL"
+    )
+
+
 def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = get_conn()
@@ -124,11 +154,11 @@ def init_db() -> None:
         # JSON-lista med extra länkar [{label, url_path}] på tjänstens egen port
         _ensure_column(conn, "services", "extra_links", "TEXT")
         _ensure_column(conn, "ollama_endpoints", "stopgap", "INTEGER NOT NULL DEFAULT 0")
-        _ensure_column(conn, "ollama_endpoints", "claimed_by", "TEXT")
-        _ensure_column(conn, "ollama_endpoints", "claimed_until", "TEXT")
-        _ensure_column(conn, "ollama_endpoints", "claim_note", "TEXT")
         # Tjänsttyp i växlaren. Raderna från före typen är alla ollama.
         _ensure_column(conn, "ollama_endpoints", "typ", "TEXT NOT NULL DEFAULT 'ollama'")
+        _ensure_column(conn, "ollama_endpoints", "vard", "TEXT")
+        conn.execute("UPDATE ollama_endpoints SET vard = name WHERE vard IS NULL")
+        _flytta_ansprak_till_vard(conn)
         conn.commit()
     finally:
         conn.close()

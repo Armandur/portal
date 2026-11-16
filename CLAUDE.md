@@ -37,14 +37,19 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   varje LLM-anrop i varje projekt passerar den. Här ligger också de
   rådgivande anspråken (`gor_ansprak`/`las_ansprak`/`slapp_ansprak`), med
   samma hållning som `arbetar`: de spärrar inget, de visar vem som kör och
-  hur länge, och de upphör av sig själva.
+  hur länge, och de upphör av sig själva. Anspråken sitter på värden
+  (tabellen `ollama_vardar`), inte på endpointen. Varje endpoint pekar på en
+  värd (`vard`, default namnet), så ollama och whisper på samma maskin delar
+  anspråk. API:t tar fortfarande endpointnamnet och slår upp värden.
+  `_flytta_ansprak_till_vard()` i database.py flyttar levande anspråk från
+  de gamla kolumnerna på endpointraden, som ligger kvar oanvända.
 - `app/modelljobb.py` - förlopp, beräknad sluttid och previews för
   körningar mot modeller (/modelljobb). Klienten skickar hela jobbets läge
   som ögonblicksbild (`PUT /api/modelljobb/{uuid}`), och portalen flyttar
   klientens tider med skillnaden mellan klockorna. Jobb mot en endpoint i
   växlaren (namn eller URL) tar och förlänger dess anspråk vid varje
   rapport och släpper det när jobbet blir klart, men bara om jobbet självt
-  tog det. Previews: löpande (12 per spår) och jämförelse (30 per spår, egen
+  tog det. Anspråket gäller endpointens värd. Previews: löpande (12 per spår) och jämförelse (30 per spår, egen
   kvot så de inte trängs undan). En preview har delarna indata och svar,
   var och en med text och/eller bild, och svaret har formatet text eller
   json. Så ryms bildtolkning, textjobb och bildgenerering i samma vy. Jobbet

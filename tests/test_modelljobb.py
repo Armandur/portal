@@ -133,6 +133,25 @@ class ModelljobbRouteTest(unittest.TestCase):
         self.assertIn("annan", j["ansprak_konflikt"])
         self.assertFalse(j["tog_ansprak"])
 
+    def test_jobbets_ansprak_galler_varden(self):
+        # Whisper och ollama på samma värd delar grafikminnet, så ett jobb mot
+        # whisper ska krocka med ett ollama-anspråk och synas via ollama-raden.
+        self.client.post("/api/ollama/endpoints", json={
+            "name": "tervo2-whisper", "url": "http://192.168.1.2:9000",
+            "typ": "whisper", "vard": "tervo2",
+        })
+        j = self._put(endpoint="tervo2-whisper")
+        self.assertTrue(j["tog_ansprak"])
+        via_ollama = self.client.get("/api/ollama/endpoints/tervo2/claim").json()["ansprak"]
+        self.assertEqual(via_ollama["agare"], "kh-session")
+        self._put(klar=True, endpoint="tervo2-whisper")
+        self.assertIsNone(self.client.get("/api/ollama/endpoints/tervo2/claim").json()["ansprak"])
+
+        self.client.post("/api/ollama/endpoints/tervo2/claim", json={"agare": "annan"})
+        j = self._put(uuid="jobb-0002", endpoint="tervo2-whisper")
+        self.assertIn("annan", j["ansprak_konflikt"])
+        self.assertFalse(j["tog_ansprak"])
+
     def test_extern_endpoint_tar_inget_ansprak(self):
         j = self._put(endpoint="anthropic")
         self.assertIsNone(j["endpointnamn"])

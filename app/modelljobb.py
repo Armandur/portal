@@ -6,7 +6,9 @@ Portalen stämplar mottagningstiden själv och flyttar klientens tider med
 skillnaden mellan klockorna, så en maskin med fel klocka ger ändå rätt takt.
 
 Jobb mot en endpoint i ollama-växlaren tar och förlänger växlarens rådgivande
-anspråk vid varje rapport, och släpper det när jobbet blir klart. Det sker här
+anspråk vid varje rapport, och släpper det när jobbet blir klart. Anspråket
+gäller endpointens värd, så ett whisper-jobb och ett ollama-jobb på samma
+maskin krockar. Det sker här
 och inte i klienten, så varje klient får anspråken gratis.
 """
 

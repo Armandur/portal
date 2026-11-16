@@ -149,9 +149,9 @@ class OllamaRouteTest(_VaxlarTest):
         forflutet = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
         with db.get_conn() as conn:
             conn.execute(
-                "UPDATE ollama_endpoints SET claimed_by = 'gammal', claimed_until = ?"
-                " WHERE name = 'tervo2'",
-                (forflutet,),
+                "INSERT INTO ollama_vardar (name, claimed_by, claimed_until, updated_at)"
+                " VALUES ('tervo2', 'gammal', ?, ?)",
+                (forflutet, forflutet),
             )
         self.assertIsNone(
             self.client.get("/api/ollama/endpoints/tervo2/claim").json()["ansprak"]
@@ -328,6 +328,111 @@ class TjansttypRouteTest(_VaxlarTest):
         self.assertEqual(sonderade, ["http://192.168.1.2:11434"])
         self.assertNotIn("up", rader["dator3-whisper"])
         self.assertTrue(rader["tervo2"]["up"])
+
+
+class VardRouteTest(_VaxlarTest):
+    """Anspråk per värd, via routerna."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.post("/api/ollama/endpoints", json={
+            "name": "dator3", "url": "http://dator3.test:11434",
+        })
+        self.client.post("/api/ollama/endpoints", json={
+            "name": "dator3-whisper", "url": "http://dator3.test:9000",
+            "typ": "whisper", "vard": "dator3",
+        })
+
+    def _ta(self, endpoint, agare, **extra):
+        return self.client.post(
+            f"/api/ollama/endpoints/{endpoint}/claim", json={"agare": agare, **extra}
+        )
+
+    def test_vard_ar_namnet_som_default(self):
+        rader = {r["name"]: r for r in self.client.get("/api/ollama/endpoints").json()}
+        self.assertEqual(rader["tervo2"]["vard"], "tervo2")
+        self.assertEqual(rader["dator3"]["vard"], "dator3")
+        self.assertEqual(rader["dator3-whisper"]["vard"], "dator3")
+
+    def test_whisper_ansprak_ger_409_via_ollama_pa_samma_vard(self):
+        self.assertEqual(self._ta("dator3-whisper", "kyrkomotet").status_code, 200)
+        krock = self._ta("dator3", "seriedatabas")
+        self.assertEqual(krock.status_code, 409)
+        self.assertIn("kyrkomotet", krock.json()["detail"])
+        self.assertIn("dator3", krock.json()["detail"])
+
+    def test_ansprak_syns_via_bada_endpoints(self):
+        self._ta("dator3", "seriedatabas", notis="8000 sidor")
+        via_whisper = self.client.get("/api/ollama/endpoints/dator3-whisper/claim").json()
+        self.assertEqual(via_whisper["vard"], "dator3")
+        self.assertEqual(via_whisper["ansprak"]["agare"], "seriedatabas")
+        rader = {r["name"]: r for r in self.client.get("/api/ollama/endpoints").json()}
+        self.assertEqual(rader["dator3-whisper"]["ansprak"]["agare"], "seriedatabas")
+        self.assertIsNone(rader["tervo2"]["ansprak"])
+
+    def test_slapp_via_ena_endpointen_slapper_for_bada(self):
+        self._ta("dator3-whisper", "kyrkomotet")
+        slappt = self.client.delete("/api/ollama/endpoints/dator3/claim")
+        self.assertTrue(slappt.json()["slapptes"])
+        self.assertIsNone(
+            self.client.get("/api/ollama/endpoints/dator3-whisper/claim").json()["ansprak"]
+        )
+
+    def test_fel_agare_far_inte_slappa_via_annan_endpoint(self):
+        self._ta("dator3-whisper", "kyrkomotet")
+        svar = self.client.delete("/api/ollama/endpoints/dator3/claim?agare=annan")
+        self.assertEqual(svar.status_code, 409)
+
+    def test_olika_vardar_krockar_inte(self):
+        self._ta("dator3", "seriedatabas")
+        self.assertEqual(self._ta("tervo2", "annan-session").status_code, 200)
+
+    def test_uppdatering_utan_vard_behaller_varden(self):
+        self.client.post("/api/ollama/endpoints", json={
+            "name": "dator3-whisper", "url": "http://dator3.test:9001",
+        })
+        rader = {r["name"]: r for r in self.client.get("/api/ollama/endpoints").json()}
+        self.assertEqual(rader["dator3-whisper"]["vard"], "dator3")
+
+    def test_ogiltig_vard_avvisas(self):
+        svar = self.client.post("/api/ollama/endpoints", json={
+            "name": "x", "url": "http://x.test", "vard": "Inte Giltig",
+        })
+        self.assertEqual(svar.status_code, 400)
+
+
+class VardMigreringTest(unittest.TestCase):
+    """Anspråk på endpointraden i en gammal databas flyttar till värden."""
+
+    def test_levande_ansprak_overlever_flytten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            original = db.DB_PATH
+            db.DB_PATH = Path(tmp) / "gammal.db"
+            try:
+                till = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+                with db.get_conn() as conn:
+                    conn.execute(
+                        "CREATE TABLE ollama_endpoints (id INTEGER PRIMARY KEY,"
+                        " name TEXT UNIQUE NOT NULL, url TEXT NOT NULL, description TEXT,"
+                        " is_active INTEGER NOT NULL DEFAULT 0, claimed_by TEXT,"
+                        " claimed_until TEXT, claim_note TEXT, created_at TEXT NOT NULL,"
+                        " updated_at TEXT NOT NULL)"
+                    )
+                    conn.execute(
+                        "INSERT INTO ollama_endpoints VALUES (1, 'rasmus-dator3',"
+                        " 'http://d3:11434', NULL, 1, 'seriedatabas', ?, 'sidor', 'x', 'x')",
+                        (till,),
+                    )
+                db.init_db()
+                db.init_db()
+                ansprak = ollama.las_ansprak("rasmus-dator3")
+                aktiv = ollama.get_active()
+            finally:
+                db.DB_PATH = original
+        self.assertEqual(ansprak["agare"], "seriedatabas")
+        self.assertEqual(ansprak["notis"], "sidor")
+        self.assertEqual(aktiv["vard"], "rasmus-dator3")
+        self.assertEqual(aktiv["typ"], "ollama")
 
 
 if __name__ == "__main__":

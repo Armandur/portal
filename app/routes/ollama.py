@@ -24,6 +24,9 @@ class EndpointIn(BaseModel):
     stopgap: bool = False
     # Utelämnad: ollama för en ny rad, oförändrad för en befintlig
     typ: str | None = None
+    # Endpoints på samma värd delar anspråk. Utelämnad: namnet för en ny
+    # rad, oförändrad för en befintlig.
+    vard: str | None = None
 
 
 class AnsprakIn(BaseModel):
@@ -96,7 +99,7 @@ def add_endpoint(payload: EndpointIn):
     try:
         return ollama.add_endpoint(
             payload.name, payload.url, payload.description, payload.stopgap,
-            payload.typ,
+            payload.typ, payload.vard,
         )
     except ollama.OllamaError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -104,20 +107,26 @@ def add_endpoint(payload: EndpointIn):
 
 @router.get("/endpoints/{name}/claim")
 def las_ansprak(name: str):
-    """Är någon igång på maskinen just nu? Ren DB-läsning, inget nätverk.
+    """Är någon igång på endpointens värd? Ren DB-läsning, inget nätverk.
 
     Svarar `{"ansprak": null}` när ingen kör, så en pollande session kan
     fråga före varje batch utan att betala för det.
     """
     try:
-        return {"name": name, "ansprak": ollama.las_ansprak(name)}
+        return {
+            "name": name, "vard": ollama.vard_for(name),
+            "ansprak": ollama.las_ansprak(name),
+        }
     except ollama.OkandEndpoint as exc:
         raise HTTPException(404, str(exc)) from exc
 
 
 @router.post("/endpoints/{name}/claim")
 def gor_ansprak(name: str, payload: AnsprakIn):
-    """Tar rådgivande anspråk på en endpoint. 409 om någon annan hunnit före."""
+    """Tar rådgivande anspråk på endpointens värd. 409 om någon annan hunnit före.
+
+    Anspråket gäller alla endpoints på samma värd.
+    """
     try:
         ansprak = ollama.gor_ansprak(
             name, payload.agare, payload.minuter, payload.notis
@@ -128,19 +137,22 @@ def gor_ansprak(name: str, payload: AnsprakIn):
         raise HTTPException(409, str(exc)) from exc
     except ollama.OllamaError as exc:
         raise HTTPException(400, str(exc)) from exc
-    return {"name": name, "ansprak": ansprak}
+    return {"name": name, "vard": ollama.vard_for(name), "ansprak": ansprak}
 
 
 @router.delete("/endpoints/{name}/claim")
 def slapp_ansprak(name: str, agare: str | None = None):
-    """Släpper anspråket. `?agare=` släpper bara om det är ens eget."""
+    """Släpper värdens anspråk. `?agare=` släpper bara om det är ens eget."""
     try:
         slapptes = ollama.slapp_ansprak(name, agare)
     except ollama.OkandEndpoint as exc:
         raise HTTPException(404, str(exc)) from exc
     except ollama.AnsprakUpptaget as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"name": name, "slapptes": slapptes, "ansprak": None}
+    return {
+        "name": name, "vard": ollama.vard_for(name), "slapptes": slapptes,
+        "ansprak": None,
+    }
 
 
 @router.delete("/endpoints/{name}")
