@@ -13,7 +13,7 @@ from fastapi.responses import (
 from fastapi.templating import Jinja2Templates
 
 from app import database as db
-from app import testruns
+from app import beslut, testruns
 from app.config import BASE_DIR, SERVICE_HOST, SHARE_DIR
 from app.share_render import render_markdown_page
 
@@ -138,3 +138,18 @@ def test_session(request: Request, slug: str):
     if session is None:
         raise HTTPException(404, f"Ingen testsession med namnet '{slug}' finns.")
     return templates.TemplateResponse(request, "test.html", {"session": session})
+
+
+@router.get("/beslut", response_class=HTMLResponse)
+def beslut_index(request: Request):
+    """Alla beslutsvyer, öppna först."""
+    vyer = sorted(beslut.lista(), key=lambda v: v["closed_at"] is not None)
+    return templates.TemplateResponse(request, "beslut_lista.html", {"vyer": vyer})
+
+
+@router.get("/beslut/{slug}", response_class=HTMLResponse)
+def beslut_vy(request: Request, slug: str):
+    """En beslutsvy. Sidan ritas i beslut.js ur API:t, all text som text."""
+    if beslut.hamta(slug) is None:
+        raise HTTPException(404, f"Ingen beslutsvy med namnet '{slug}' finns.")
+    return templates.TemplateResponse(request, "beslut.html", {"slug": slug})

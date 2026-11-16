@@ -63,6 +63,14 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   via `EnvironmentFile` i unit-filen. Saknas den skickas inga notiser.
   Routes i `app/routes/modelljobb.py`, sidan i `modelljobb.html` +
   `static/modelljobb.js`.
+- `app/beslut.py` - beslutsvyer (/beslut): Rasmus svarar per kort, agenten
+  svarar under. Egna tabeller (`beslut_vyer`, `beslut_kort`, `beslut_svar`).
+  Definitionen har beslutsvy-skillens `.beslut.json`-form och valideras i
+  `app/routes/beslut.py`. Ett kort är ja/nej eller flerval med exakt ett
+  rekommenderat alternativ. Svaren följer kortets id, inte texten
+  (tvärtom mot testlistorna), och ett kort som ändrats efter svaret flaggas.
+  `close` kommenterar tasken via `testruns.kommentera_task`. Sidan ritas i
+  `static/beslut.js` med textContent, aldrig innerHTML.
 - `app/ports.py` - `ss -tlnp`-skanning (subprocess), ledig-port-logik,
   statusbedömning, reservationsstädning.
 - `app/ledger.py` - genererar och importerar

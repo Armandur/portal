@@ -1,0 +1,261 @@
+import copy
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app import beslut
+from app import database as db
+from app import testruns
+from app.main import app
+
+DEF = {
+    "titel": "Beslutsvyn i portalen",
+    "underlag": {"text": "Utredningen", "url": "http://ubuntu-ai:8890/share/x/doc.md"},
+    "agentnamn": "Claude",
+    "beslut": [
+        {"id": "1", "titel": "1. Bygg det", "forslag": "Bygg sidorna.", "foljd": "En arbetsdag."},
+        {
+            "id": "2",
+            "titel": "2. Vilken stil?",
+            "alternativ": [
+                {"id": "portal", "text": "Portalens stil", "rekommenderat": True},
+                {"id": "egen", "text": "Dagens egna stil", "foljd": "Snabbare."},
+            ],
+        },
+    ],
+}
+
+
+class _BeslutTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.original_db_path = db.DB_PATH
+        db.DB_PATH = Path(self.tmp.name) / "portal.db"
+        db.init_db()
+        beslut.init_schema()
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self.client.close()
+        db.DB_PATH = self.original_db_path
+        self.tmp.cleanup()
+
+    def skapa(self, slug="vy", definition=None, **meta):
+        svar = self.client.post("/api/beslut", json={
+            "slug": slug, "definition": definition or DEF, **meta})
+        self.assertEqual(svar.status_code, 200, svar.text)
+        return svar.json()
+
+    def svara(self, kort, val="", kommentar="", slug="vy"):
+        return self.client.post(f"/api/beslut/{slug}/svar",
+                                json={"kort": kort, "val": val, "kommentar": kommentar})
+
+    def kort(self, vy, kort_id):
+        return next(k for k in vy["beslut"] if k["id"] == kort_id)
+
+
+class SkapaTest(_BeslutTest):
+    def test_skapa_och_las(self):
+        vy = self.skapa(task_ref="TASK-1", project="portal")
+        self.assertEqual(vy["url"], beslut.vy_url("vy"))
+        las = self.client.get("/api/beslut/vy").json()
+        self.assertEqual([k["id"] for k in las["beslut"]], ["1", "2"])
+        self.assertEqual(las["titel"], "Beslutsvyn i portalen")
+        self.assertEqual(las["task_ref"], "TASK-1")
+        self.assertEqual(las["summary"]["obesvarade"], 2)
+        self.assertEqual(self.client.get("/api/beslut").json()["vyer"][0]["slug"], "vy")
+
+    def test_samma_namn_ger_409(self):
+        self.skapa()
+        svar = self.client.post("/api/beslut", json={"slug": "vy", "definition": DEF})
+        self.assertEqual(svar.status_code, 409)
+
+    def test_id_som_tal_blir_text(self):
+        d = copy.deepcopy(DEF)
+        d["beslut"][0]["id"] = 1
+        vy = self.skapa(definition=d)
+        self.assertEqual(vy["beslut"][0]["id"], "1")
+
+    def test_ogiltiga_definitioner_ger_422(self):
+        def med(andring):
+            d = copy.deepcopy(DEF)
+            andring(d)
+            return self.client.post("/api/beslut", json={"slug": "fel", "definition": d}).status_code
+
+        alt = lambda d: d["beslut"][1]["alternativ"]  # noqa: E731
+        fall = {
+            "ja/nej utan förslag": lambda d: d["beslut"][0].pop("forslag"),
+            "inget rekommenderat": lambda d: alt(d)[0].update(rekommenderat=False),
+            "två rekommenderade": lambda d: alt(d)[1].update(rekommenderat=True),
+            "ett alternativ": lambda d: alt(d).pop(),
+            "dubbla alternativ-id": lambda d: alt(d)[1].update(id="portal"),
+            "upptaget alternativ-id": lambda d: alt(d)[1].update(id="vet-ej"),
+            "dubbla kort-id": lambda d: d["beslut"][1].update(id="1"),
+            "inga kort": lambda d: d.update(beslut=[]),
+        }
+        for namn, andring in fall.items():
+            with self.subTest(namn):
+                self.assertEqual(med(andring), 422)
+        self.assertEqual(self.client.get("/api/beslut").json()["vyer"], [])
+
+    def test_ogiltigt_namn_ger_422(self):
+        svar = self.client.post("/api/beslut", json={"slug": "Stora/Bokstäver", "definition": DEF})
+        self.assertEqual(svar.status_code, 422)
+
+
+class SvarTest(_BeslutTest):
+    def setUp(self):
+        super().setUp()
+        self.skapa()
+
+    def test_ja_med_kommentar(self):
+        svar = self.svara("1", "ja", "Kör.")
+        self.assertEqual(svar.status_code, 200)
+        self.assertEqual(svar.json()["svar"]["val"], "ja")
+        vy = self.client.get("/api/beslut/vy").json()
+        self.assertEqual(self.kort(vy, "1")["svar"]["kommentar"], "Kör.")
+        self.assertEqual(vy["summary"]["ja"], 1)
+
+    def test_flerval_tar_alternativ_och_vet_ej_men_inte_ja(self):
+        self.assertEqual(self.svara("2", "egen", "Hellre snabbt").status_code, 200)
+        self.assertEqual(self.client.get("/api/beslut/vy").json()["summary"]["valt"], 1)
+        self.assertEqual(self.svara("2", "vet-ej").status_code, 200)
+        self.assertEqual(self.svara("2", "ja").status_code, 400)
+
+    def test_ja_nej_kort_tar_inte_alternativ(self):
+        self.assertEqual(self.svara("1", "portal").status_code, 400)
+
+    def test_okant_kort_och_okand_vy_ger_404(self):
+        self.assertEqual(self.svara("9", "ja").status_code, 404)
+        self.assertEqual(self.svara("1", "ja", slug="finns-ej").status_code, 404)
+
+    def test_kommentar_till_hela_vyn(self):
+        svar = self.client.post("/api/beslut/vy/kommentar", json={"kommentar": "Övrigt."})
+        self.assertEqual(svar.status_code, 200)
+        self.assertEqual(self.client.get("/api/beslut/vy").json()["kommentar"], "Övrigt.")
+
+    def test_agenten_svarar_under_kort_och_hela_vyn(self):
+        self.assertEqual(self.client.post("/api/beslut/vy/agent", json={"kort": "1", "text": "Noterat."}).status_code, 200)
+        self.assertEqual(self.client.post("/api/beslut/vy/agent", json={"text": "Tack."}).status_code, 200)
+        self.assertEqual(self.client.post("/api/beslut/vy/agent", json={"kort": "9", "text": "x"}).status_code, 404)
+        vy = self.client.get("/api/beslut/vy").json()
+        self.assertEqual(self.kort(vy, "1")["svar"]["agent"], "Noterat.")
+        self.assertEqual(vy["agent"], "Tack.")
+        # Agentens svar är inget svar från Rasmus.
+        self.assertEqual(vy["summary"]["obesvarade"], 2)
+
+
+class UppdateraTest(_BeslutTest):
+    def setUp(self):
+        super().setUp()
+        self.skapa(task_ref="TASK-1")
+        self.svara("1", "ja", "Kör.")
+        self.svara("2", "portal")
+
+    def test_svaret_foljer_id_och_omskrivet_kort_flaggas(self):
+        d = copy.deepcopy(DEF)
+        d["beslut"][0]["forslag"] = "Bygg sidorna, med flerval."
+        svar = self.client.patch("/api/beslut/vy", json={"definition": d})
+        self.assertEqual(svar.status_code, 200)
+        vy = svar.json()
+        ett, tva = self.kort(vy, "1"), self.kort(vy, "2")
+        self.assertEqual(ett["svar"]["val"], "ja")
+        self.assertEqual(ett["svar"]["kommentar"], "Kör.")
+        self.assertTrue(ett["andrat_efter_svar"])
+        self.assertFalse(tva["andrat_efter_svar"])
+        # Ett nytt svar betyder att kortet är läst igen.
+        self.assertFalse(self.svara("1", "ja", "Kör.").json()["andrat_efter_svar"])
+
+    def test_borttaget_kort_far_tillbaka_sitt_svar(self):
+        d = copy.deepcopy(DEF)
+        d["beslut"] = d["beslut"][1:]
+        self.client.patch("/api/beslut/vy", json={"definition": d})
+        self.assertEqual(self.client.get("/api/beslut/vy").json()["summary"]["total"], 1)
+        self.client.patch("/api/beslut/vy", json={"definition": DEF})
+        vy = self.client.get("/api/beslut/vy").json()
+        self.assertEqual(self.kort(vy, "1")["svar"]["val"], "ja")
+
+    def test_utelamnad_task_star_kvar_och_null_tar_bort(self):
+        self.client.patch("/api/beslut/vy", json={"project": "portal"})
+        self.assertEqual(self.client.get("/api/beslut/vy").json()["task_ref"], "TASK-1")
+        self.client.patch("/api/beslut/vy", json={"task_ref": None})
+        self.assertIsNone(self.client.get("/api/beslut/vy").json()["task_ref"])
+
+    def test_okand_vy_ger_404(self):
+        self.assertEqual(self.client.patch("/api/beslut/finns-ej", json={"project": "x"}).status_code, 404)
+
+
+class StangTest(_BeslutTest):
+    def setUp(self):
+        super().setUp()
+        self.skapa(task_ref="TASK-1")
+        self.svara("1", "nej", "Inte nu.")
+        self.svara("2", "egen")
+        self.client.post("/api/beslut/vy/kommentar", json={"kommentar": "Ett medskick."})
+
+    def test_stangning_kommenterar_tasken(self):
+        with patch.object(testruns, "kommentera_task", return_value=(True, None)) as kommentera:
+            svar = self.client.post("/api/beslut/vy/close")
+        self.assertEqual(svar.status_code, 200)
+        self.assertTrue(svar.json()["skriven_till_backlog"])
+        task, text = kommentera.call_args.args
+        self.assertEqual(task, "TASK-1")
+        self.assertIn("Svar: Nej", text)
+        self.assertIn("Kommentar: Inte nu.", text)
+        self.assertIn("Svar: Dagens egna stil", text)
+        self.assertIn("Kommentar till hela vyn: Ett medskick.", text)
+
+    def test_misslyckad_skrivning_ger_texten_tillbaka(self):
+        with patch.object(testruns, "kommentera_task", return_value=(False, "nere")):
+            data = self.client.post("/api/beslut/vy/close").json()
+        self.assertFalse(data["skriven_till_backlog"])
+        self.assertEqual(data["fel"], "nere")
+        self.assertIn("Beslut via portalen", data["kommentar"])
+
+    def test_stangd_vy_tar_inte_svar_men_agenten_kan_svara(self):
+        with patch.object(testruns, "kommentera_task", return_value=(True, None)):
+            self.client.post("/api/beslut/vy/close")
+        self.assertEqual(self.svara("1", "ja").status_code, 409)
+        self.assertEqual(self.client.post("/api/beslut/vy/kommentar", json={"kommentar": "x"}).status_code, 409)
+        self.assertEqual(self.client.post("/api/beslut/vy/agent", json={"kort": "1", "text": "Sent svar."}).status_code, 200)
+
+    def test_uppdatering_oppnar_igen(self):
+        with patch.object(testruns, "kommentera_task", return_value=(True, None)):
+            self.client.post("/api/beslut/vy/close")
+        self.client.patch("/api/beslut/vy", json={"definition": DEF})
+        self.assertIsNone(self.client.get("/api/beslut/vy").json()["closed_at"])
+        self.assertEqual(self.svara("1", "ja").status_code, 200)
+
+    def test_ta_bort(self):
+        self.assertEqual(self.client.delete("/api/beslut/vy").status_code, 200)
+        self.assertEqual(self.client.get("/api/beslut/vy").status_code, 404)
+        self.assertEqual(self.client.delete("/api/beslut/vy").status_code, 404)
+
+
+class SidorTest(_BeslutTest):
+    def test_vyn_och_listan_renderas(self):
+        d = copy.deepcopy(DEF)
+        d["titel"] = "<script>alert(1)</script>"
+        self.skapa(definition=d)
+        sida = self.client.get("/beslut/vy")
+        self.assertEqual(sida.status_code, 200)
+        self.assertIn('data-slug="vy"', sida.text)
+        self.assertIn('<script src="/static/beslut.js">', sida.text)
+        lista = self.client.get("/beslut")
+        self.assertEqual(lista.status_code, 200)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", lista.text)
+        self.assertNotIn("<script>alert(1)", lista.text)
+
+    def test_okand_vy_ger_404(self):
+        self.assertEqual(self.client.get("/beslut/finns-ej").status_code, 404)
+
+    def test_klienten_ritar_utan_innerhtml(self):
+        js = (Path(__file__).resolve().parent.parent / "app" / "static" / "beslut.js").read_text()
+        self.assertNotIn("innerHTML", js)
+
+
+if __name__ == "__main__":
+    unittest.main()

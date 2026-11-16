@@ -379,18 +379,29 @@ def close_session(slug: str, skriv_till_backlog: bool = True) -> dict | None:
     if not (skriv_till_backlog and session["task_ref"]):
         return resultat
 
+    ok, fel = kommentera_task(session["task_ref"], text)
+    resultat["skriven_till_backlog"] = ok
+    if fel:
+        resultat["fel"] = fel
+    return resultat
+
+
+def kommentera_task(task_ref: str, text: str) -> tuple[bool, str | None]:
+    """Lägger text som kommentar på tasken via backlog-CLI:t, som ai:portal.
+
+    Används också när en beslutsvy stängs. Returnerar (lyckades, felet).
+    """
     try:
         proc = subprocess.run(
             [BACKLOG_BIN, "--as", BACKLOG_ACTOR, "comment", "add", text,
-             "--task", session["task_ref"], "--profile", BACKLOG_PROFILE],
+             "--task", task_ref, "--profile", BACKLOG_PROFILE],
             capture_output=True, text=True, timeout=20,
         )
-        resultat["skriven_till_backlog"] = proc.returncode == 0
-        if proc.returncode != 0:
-            resultat["fel"] = (proc.stderr or proc.stdout).strip()[:500]
     except (OSError, subprocess.SubprocessError) as e:
-        resultat["fel"] = str(e)
-    return resultat
+        return False, str(e)
+    if proc.returncode != 0:
+        return False, (proc.stderr or proc.stdout).strip()[:500]
+    return True, None
 
 
 def delete_session(slug: str) -> bool:

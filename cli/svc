@@ -487,6 +487,125 @@ def cmd_test_show(args):
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
+# --- Beslutsvyer ---------------------------------------------------------------
+
+def _las_definition(sokvag):
+    try:
+        with open(sokvag, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError) as e:
+        print(f"Kan inte läsa {sokvag}: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+def cmd_beslut_create(args):
+    body = {"slug": args.slug, "definition": _las_definition(args.file),
+            "task_ref": args.task, "project": args.project}
+    data = _request("POST", "/api/beslut", body)
+    print(f"Beslutsvy '{data['slug']}' skapad med {data['summary']['total']} kort.")
+    print(data["url"])
+
+
+def cmd_beslut_update(args):
+    body = {}
+    if args.file:
+        body["definition"] = _las_definition(args.file)
+    if args.task is not None:
+        body["task_ref"] = args.task
+    if args.project is not None:
+        body["project"] = args.project
+    if not body:
+        print("Inget att uppdatera - ange --file, --task eller --project.", file=sys.stderr)
+        sys.exit(1)
+    data = _request("PATCH", f"/api/beslut/{args.slug}", body)
+    andrade = [k["id"] for k in data["beslut"] if k["andrat_efter_svar"]]
+    print(f"Beslutsvy '{data['slug']}' uppdaterad: {data['summary']['total']} kort.")
+    if andrade:
+        print("Ändrade efter svaret, säg åt Rasmus att läsa igen: " + ", ".join(andrade))
+    print(data["url"])
+
+
+def _valtext(kort, val):
+    for a in kort.get("alternativ") or []:
+        if a["id"] == val:
+            return f"{a['text']} ({a['id']}" + (", rekommenderat)" if a.get("rekommenderat") else ")")
+    return {"ja": "Ja", "nej": "Nej", "vet-ej": "Vet inte än", "": "Obesvarat"}.get(val, val)
+
+
+def _indraget(etikett, text):
+    print(f"  {etikett}: " + text.replace("\n", "\n    "))
+
+
+def cmd_beslut_svar(args):
+    data = _request("GET", f"/api/beslut/{args.slug}")
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+    print(data["titel"] + (" (stängd)" if data["closed_at"] else ""))
+    print(data["url"])
+    print()
+    for k in data["beslut"]:
+        s = k["svar"]
+        print(f"[{k['id']}] {k['titel']}")
+        print(f"  Val: {_valtext(k, s['val'])}" + (f" ({s['andrad'][:16].replace('T', ' ')})" if s["andrad"] else ""))
+        if k["andrat_efter_svar"]:
+            print("  Kortet är ändrat efter svaret.")
+        if s["kommentar"]:
+            _indraget("Kommentar", s["kommentar"])
+        if s["agent"]:
+            _indraget("Agentens svar", s["agent"])
+        print()
+    if data["kommentar"] or data["agent"]:
+        print("[hela vyn]")
+        if data["kommentar"]:
+            _indraget("Kommentar", data["kommentar"])
+        if data["agent"]:
+            _indraget("Agentens svar", data["agent"])
+
+
+def cmd_beslut_svara(args):
+    _request("POST", f"/api/beslut/{args.slug}/agent", {"kort": args.id, "text": args.text})
+    print(f"Svar sparat under kort {args.id}.")
+
+
+def cmd_beslut_svara_hela(args):
+    _request("POST", f"/api/beslut/{args.slug}/agent", {"kort": None, "text": args.text})
+    print("Svar sparat under kommentaren till hela vyn.")
+
+
+def cmd_beslut_close(args):
+    data = _request("POST", f"/api/beslut/{args.slug}/close", {})
+    s = data["summary"]
+    print(f"Stängd: {s['total'] - s['obesvarade']} av {s['total']} kort besvarade.")
+    if data.get("skriven_till_backlog"):
+        print(f"Sammanfattning kommenterad på {data['task_ref']}.")
+    elif data.get("task_ref"):
+        print(f"Kunde INTE skriva till {data['task_ref']}: {data.get('fel', 'okänt fel')}",
+              file=sys.stderr)
+        print("\nSammanfattningen, att lägga in för hand:\n", file=sys.stderr)
+        print(data["kommentar"])
+    else:
+        print("Vyn saknar task - sammanfattningen skrevs ingenstans:\n")
+        print(data["kommentar"])
+    print("Glöm inte att föra in besluten i backlog memory och tasks.")
+
+
+def cmd_beslut_delete(args):
+    _request("DELETE", f"/api/beslut/{args.slug}")
+    print(f"Beslutsvy '{args.slug}' borttagen.")
+
+
+def cmd_beslut_list(_args):
+    data = _request("GET", "/api/beslut")
+    rows = [[v["slug"], v["task_ref"] or "-",
+             f"{v['summary']['total'] - v['summary']['obesvarade']}/{v['summary']['total']}",
+             "stängd" if v["closed_at"] else "öppen"] for v in data["vyer"]]
+    if not rows:
+        print("Inga beslutsvyer.")
+        return
+    _print_table(rows, ["SLUG", "TASK", "BESVARADE", "STATUS"])
+
+
 def main():
     parser = argparse.ArgumentParser(
         prog="svc",
@@ -634,6 +753,55 @@ def main():
     q.add_argument("--only", choices=["ok", "fel", "hoppad", "otestad"],
                    help="Visa bara punkter med den statusen")
     q.set_defaults(func=cmd_test_show)
+
+    p = sub.add_parser(
+        "beslut",
+        help="Beslutsvyer: Rasmus svarar per beslut i portalen",
+        description="Skapar en beslutsvy ur en .beslut.json, läser svaren och "
+                    "svarar under korten. Se beslutsvy-skillen.",
+    )
+    bsub = p.add_subparsers(dest="beslutcmd", required=True)
+
+    q = bsub.add_parser("create", help="Skapa en vy ur en definitionsfil")
+    q.add_argument("slug", help="Kort namn i URL:en, t.ex. portal-3650")
+    q.add_argument("--file", required=True, help="Definitionen, samma form som .beslut.json")
+    q.add_argument("--task", help="Task-ref dit sammanfattningen skrivs vid stängning")
+    q.add_argument("--project", help="Backlog-projekt")
+    q.set_defaults(func=cmd_beslut_create)
+
+    q = bsub.add_parser("update", help="Byt definition eller metadata. Svaren följer kortens id")
+    q.add_argument("slug")
+    q.add_argument("--file", help="Hela definitionen, inte bara ändringen")
+    q.add_argument("--task", help="Ny task-ref. Tom sträng tar bort tasken")
+    q.add_argument("--project", help="Nytt projekt. Tom sträng tar bort det")
+    q.set_defaults(func=cmd_beslut_update)
+
+    q = bsub.add_parser("svar", help="Skriv ut svaren")
+    q.add_argument("slug")
+    q.add_argument("--json", action="store_true", help="Hela vyn som JSON")
+    q.set_defaults(func=cmd_beslut_svar)
+
+    q = bsub.add_parser("svara", help="Agentens svar under ett kort")
+    q.add_argument("slug")
+    q.add_argument("id", help="Kortets id")
+    q.add_argument("text")
+    q.set_defaults(func=cmd_beslut_svara)
+
+    q = bsub.add_parser("svara-hela", help="Agentens svar under kommentaren till hela vyn")
+    q.add_argument("slug")
+    q.add_argument("text")
+    q.set_defaults(func=cmd_beslut_svara_hela)
+
+    q = bsub.add_parser("close", help="Stäng vyn och kommentera tasken")
+    q.add_argument("slug")
+    q.set_defaults(func=cmd_beslut_close)
+
+    q = bsub.add_parser("delete", help="Ta bort en vy helt")
+    q.add_argument("slug")
+    q.set_defaults(func=cmd_beslut_delete)
+
+    q = bsub.add_parser("list", help="Lista beslutsvyer")
+    q.set_defaults(func=cmd_beslut_list)
 
     args = parser.parse_args()
     args.func(args)

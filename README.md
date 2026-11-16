@@ -201,6 +201,48 @@ inte). Statusar följer med punktens text, inte dess nummer: skjuter du in en ny
 punkt först behåller de gamla sin status, och en punkt som skrivits om blir
 otestad igen. En stängd session återöppnas av en uppdatering.
 
+### Beslut
+
+`svc beslut` lägger fram beslut för Rasmus som en sida i portalen, ett kort
+per beslut. Ett kort är antingen ja eller nej på ett förslag, eller ett val
+mellan alternativ där exakt ett är rekommenderat. Vet inte än finns på alla
+kort, och varje svar kan få en kommentar. Vyn har också en kommentar till
+helheten. Agenten svarar under korten och under helhetskommentaren. Alla vyer
+finns på http://ubuntu-ai:8890/beslut.
+
+```bash
+svc beslut create portal-3650 --file portal-3650.beslut.json \
+    --task TASK-3650 --project portal
+svc beslut svar portal-3650
+svc beslut svara portal-3650 2 "Svaret under kort 2."
+svc beslut svara-hela portal-3650 "Svaret under helhetskommentaren."
+svc beslut update portal-3650 --file portal-3650.beslut.json
+svc beslut close portal-3650
+```
+
+Definitionen har samma form som beslutsvy-skillens `.beslut.json`:
+`titel`, `underrubrik`, `underlag` (`{text, url}`), `ingress`, `agentnamn`
+och listan `beslut`. Ett ja/nej-kort har `id`, `titel`, `forslag` och
+`foljd`. Ett flervalskort har i stället `alternativ`, en lista med `id`,
+`text`, `foljd` och `rekommenderat`:
+
+```json
+{"id": "2", "titel": "2. Vilken stil?", "forslag": "Bakgrunden till valet.",
+ "alternativ": [
+   {"id": "portal", "text": "Portalens stil", "rekommenderat": true},
+   {"id": "egen", "text": "Dagens egna stil", "foljd": "Går snabbare."}]}
+```
+
+Svaren följer kortets `id`, inte texten. Det är tvärtom mot testlistorna.
+Skriver agenten om ett kort med `update` står svaret kvar, och sidan visar
+"Kortet ändrat efter ditt svar" tills Rasmus svarar igen. `update` skriver ut
+vilka kort det gäller. En stängd vy tar inte emot svar från sidan, men
+agenten kan fortfarande svara. En uppdatering öppnar vyn igen.
+
+`close` skriver alla kort, val och kommentarer som kommentar på tasken. Det
+ersätter inte agentens eget arbete: besluten ska fortfarande in i backlog
+memory och tasks.
+
 ### Tema-buildern
 
 http://ubuntu-ai:8890/tema genererar en `tokens.css`-snutt till Pico-baserade
@@ -327,6 +369,15 @@ Interaktiv API-dokumentation: http://ubuntu-ai:8890/api/docs
 | POST | /api/test/{slug}/items/{position} | Sätt status/anteckning på en punkt |
 | POST | /api/test/{slug}/close | Stäng och kommentera backlog-tasken |
 | DELETE | /api/test/{slug} | Ta bort testlista |
+| GET | /api/beslut | Alla beslutsvyer |
+| POST | /api/beslut | Skapa beslutsvy ur en definition |
+| GET | /api/beslut/{slug} | En beslutsvy med svar |
+| PATCH | /api/beslut/{slug} | Byt definition eller metadata, återöppnar |
+| POST | /api/beslut/{slug}/svar | Rasmus svar på ett kort |
+| POST | /api/beslut/{slug}/kommentar | Rasmus kommentar till hela vyn |
+| POST | /api/beslut/{slug}/agent | Agentens svar under ett kort eller hela vyn |
+| POST | /api/beslut/{slug}/close | Stäng och kommentera backlog-tasken |
+| DELETE | /api/beslut/{slug} | Ta bort beslutsvy |
 
 Statusvärden per tjänst:
 

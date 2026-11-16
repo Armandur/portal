@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beslut</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/beslut.css">
+</head>
+<body>
+  <header class="container">
+    <hgroup>
+      <h1 id="titel">Beslut</h1>
+      <p id="under"></p>
+    </hgroup>
+  </header>
+
+  <main class="container" data-slug="{{ slug }}">
+    <div class="sammanfattning" id="sammanfattning">Laddar…</div>
+    <p class="stangd-rad" id="stangd" hidden>Vyn är stängd. Svaren går inte längre att ändra.</p>
+    <div class="ingress" id="ingress"></div>
+    <div id="lista"></div>
+
+    <section class="hela" aria-labelledby="hela-rubrik">
+      <h2 id="hela-rubrik">Kommentar till hela vyn</h2>
+      <p class="meta">Det som inte hör till ett visst kort.</p>
+      <textarea id="hela-text" aria-labelledby="hela-rubrik" placeholder="Kommentar eller fråga"></textarea>
+      <div class="status" id="status-hela"></div>
+      <div id="hela-agent"></div>
+    </section>
+    <p class="meta"><a href="/beslut">Alla beslutsvyer</a></p>
+  </main>
+
+  <script src="/static/utils.js"></script>
+  <script src="/static/beslut.js"></script>
+</body>
+</html>

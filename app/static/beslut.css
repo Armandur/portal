@@ -1,0 +1,72 @@
+/* Beslutsvyn: kort per beslut ovanpå Pico och tokens.css. */
+:root {
+  --val-ja: #2e7d4f;
+  --val-nej: #b3392b;
+  --val-vet: #8a6a00;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --val-ja: #5cc08a; --val-nej: #ef8f80; --val-vet: #e0c060; }
+}
+
+header.container hgroup h1 { font-size: 1.4rem; margin-bottom: .15rem; overflow-wrap: anywhere; }
+header.container hgroup p { font-size: .9rem; margin-bottom: 0; }
+.meta { font-size: .82rem; color: var(--pico-muted-color); margin: .2rem 0; }
+
+/* Listan på /beslut */
+.vy-rad { padding: .7rem .9rem; margin-bottom: .6rem; }
+.vy-rad.stangd { opacity: .62; }
+.vy-head { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; }
+.vy-head h2 { font-size: 1.05rem; margin: 0; overflow-wrap: anywhere; }
+.vy-head a { text-decoration: none; }
+.tagg { font-size: .72rem; padding: .1rem .45rem; border-radius: .25rem; border: 1px solid currentColor; }
+.tagg.oppen { color: var(--val-ja); }
+.tagg.stangd { color: var(--pico-muted-color); }
+
+/* En vy */
+.sammanfattning { position: sticky; top: 0; z-index: 2; background: var(--pico-background-color);
+  padding: .5rem 0; font-size: .88rem; color: var(--pico-muted-color);
+  border-bottom: 1px solid var(--pico-muted-border-color); }
+.stangd-rad { margin: .8rem 0 0; color: var(--pico-muted-color); font-style: italic; }
+.ingress { border-left: 4px solid var(--pico-primary); padding: .6rem .8rem; margin: 1rem 0;
+  background: var(--pico-card-background-color); border-radius: .3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ingress:empty { display: none; }
+
+.beslut { border-left: 5px solid var(--pico-muted-border-color); padding: .9rem; margin: 1rem 0; }
+.beslut.ja { border-left-color: var(--val-ja); }
+.beslut.nej { border-left-color: var(--val-nej); }
+.beslut.vet-ej { border-left-color: var(--val-vet); }
+.beslut.valt { border-left-color: var(--pico-primary); }
+.beslut h2 { font-size: 1.05rem; margin: 0 0 .5rem; overflow-wrap: anywhere; }
+.beslut p { margin: .35rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.foljd { color: var(--pico-muted-color); }
+.etikett { font-weight: 600; }
+.andrat { color: var(--val-vet); font-weight: 600; }
+
+/* Ja/Nej/Vet inte än på rad, flerval staplade. Knapparna ska gå att träffa med tummen. */
+/* --text tas på .val, där --pico-color är kortets textfärg. Pico sätter om
+   --pico-color på knappen själv, och då blir ovalda knappar vit text på vitt. */
+.val { --text: var(--pico-color); display: flex; flex-wrap: wrap; gap: .4rem; margin: .7rem 0 .5rem; }
+.val button { margin: 0; min-height: 44px; padding: .4rem .9rem; font-size: .92rem; flex: 0 1 auto;
+  background: transparent; color: var(--text); border-color: var(--pico-muted-border-color); width: auto; }
+.val button[data-val="ja"] { --knapp: var(--val-ja); }
+.val button[data-val="nej"] { --knapp: var(--val-nej); }
+.val button[data-val="vet-ej"] { --knapp: var(--val-vet); }
+.val button[aria-pressed="true"] { background: var(--knapp, var(--pico-primary)); border-color: var(--knapp, var(--pico-primary));
+  color: var(--pico-primary-inverse); }
+.val button[data-val="vet-ej"][aria-pressed="true"] { color: #000; }
+
+.val.flerval { flex-direction: column; align-items: stretch; }
+.val.flerval button { text-align: left; display: block; width: 100%; }
+.val.flerval button small { display: block; color: inherit; opacity: .8; font-size: .82rem; margin-top: .15rem; white-space: pre-wrap; }
+.rek { display: inline-block; font-size: .72rem; font-weight: 600; padding: 0 .4rem; margin-left: .4rem;
+  border-radius: .25rem; border: 1px solid currentColor; vertical-align: middle; }
+
+textarea { min-height: 4.5rem; margin-bottom: .2rem; }
+.status { font-size: .8rem; color: var(--pico-muted-color); min-height: 1.2em; }
+.status.fel { color: var(--val-nej); }
+.agent { margin-top: .6rem; padding: .6rem .8rem; border-radius: .3rem; border: 1px dashed var(--pico-muted-border-color);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent .etikett { display: block; }
+
+.hela { margin: 2rem 0 1rem; }
+.hela h2 { font-size: 1.05rem; margin: 0; }

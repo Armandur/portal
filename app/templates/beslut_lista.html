@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beslut - Portal</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/beslut.css">
+</head>
+<body>
+  <header class="container">
+    <hgroup>
+      <h1>Beslut</h1>
+      <p>Beslut att ta ställning till, ett kort per beslut. <a href="/">Till portalen</a></p>
+    </hgroup>
+  </header>
+
+  <main class="container">
+    {% if not vyer %}
+      <p class="muted">Inga beslutsvyer än. En agent skapar dem med <code>svc beslut create</code>.</p>
+    {% endif %}
+    {% for v in vyer %}
+      {% set m = v.summary %}
+      <article class="vy-rad {% if v.closed_at %}stangd{% endif %}">
+        <div class="vy-head">
+          <h2><a href="/beslut/{{ v.slug }}">{{ v.titel }}</a></h2>
+          <span class="tagg {{ 'stangd' if v.closed_at else 'oppen' }}">
+            {{ "stängd" if v.closed_at else "öppen" }}</span>
+        </div>
+        <p class="meta">
+          {% if v.task_ref %}{{ v.task_ref }}{% if v.project %} i {{ v.project }}{% endif %} &middot; {% endif %}
+          {{ v.created_at[:10] }} &middot;
+          {{ m.total - m.obesvarade }} av {{ m.total }} besvarade
+        </p>
+      </article>
+    {% endfor %}
+  </main>
+</body>
+</html>

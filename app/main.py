@@ -13,8 +13,8 @@ from app.config import BASE_DIR, PORTAL_PORT
 from app.database import clean_expired_shares, init_db, upsert_service
 from app.ledger import import_ledger, write_ledger
 from app.ports import clean_dead_ephemeral_services
-from app.routes import api, modelljobb as modelljobb_routes, ollama as ollama_routes, pages
-from app import modelljobb, modelljobb_notis, ollama, testruns
+from app.routes import api, beslut as beslut_routes, modelljobb as modelljobb_routes, ollama as ollama_routes, pages
+from app import beslut, modelljobb, modelljobb_notis, ollama, testruns
 
 
 def _register_self() -> None:
@@ -42,6 +42,7 @@ def _register_self() -> None:
 async def lifespan(app: FastAPI):
     init_db()
     testruns.init_schema()
+    beslut.init_schema()
     modelljobb.init_schema()
     ollama.ensure_seed()
     import_ledger()
@@ -66,4 +67,5 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="s
 app.include_router(api.router)
 app.include_router(ollama_routes.router)
 app.include_router(modelljobb_routes.router)
+app.include_router(beslut_routes.router)
 app.include_router(pages.router)
