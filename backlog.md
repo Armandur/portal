@@ -147,9 +147,52 @@ Skapa >10 done-tasks + en lågprio öppen; bekräfta att den öppna syns i /api/
 
 ---
 
-## [P3][todo] [portal] svc share: rendera .md-filer som formaterad HTML i stället för råtext
+## [P3][todo] [portal] Knyt anspråk till värden i stället för till endpointen
 
-Delade .md-filer (t.ex. processkartläggningarnas sammanfattningar) visas som råtext i webbläsaren. Rendera markdown till HTML med läsbar typografi, särskilt för mobil. Uppstod 2026-10-07 vid delning av processer/begravning.sammanfattning.md.
+Beslut i beslutsvyn infra-3637, 2026-11-16 (utredning: infra-doc 01M7JM06).
+
+Context: anspråket sitter på endpointnamnet. Ollama och Whisper på rasmus-dator3 delar 12 GB grafikminne. Med anspråk per endpoint krockar ett Whisper-anspråk aldrig med ett Ollama-anspråk. Anspråken förblir rådgivande.
+
+Acceptance criteria:
+- En endpoint pekar på en värd (till exempel dator3). Två endpoints på samma värd delar anspråk.
+- Befintliga anrop till /api/ollama/endpoints/{namn}/claim fungerar och verkar på endpointens värd.
+- Modelljobbs automatiska anspråk verkar på värden.
+- Kortet visar anspråket per värd.
+
+Beroende: tjänsttyp i växlaren (syskontask i portal).
+
+Verification: prov mot routerna. Ett anspråk via whisper-endpointen ger 409 för en annan ägare via ollama-endpointen på samma värd.
+
+- ID: `01M7JMBJVNPSV1S1894X4W2Y22`
+- Type: feature
+- Actor: ai:claude-opus-5-5
+
+---
+
+## [P3][todo] [portal] Låt växlaren hålla en aktiv endpoint per tjänsttyp (ollama, whisper)
+
+Beslut i beslutsvyn infra-3637, 2026-11-16 (utredning: infra-doc 01M7JM06).
+
+Context: ollama_endpoints har exakt en aktiv rad, och GET /api/ollama/active returnerar den. Varje Ollama-klient bygger {url}/api/chat på svaret. En Whisper-tjänst på rasmus-dator3 (TASK-3637) ska registreras i växlaren, men som rad bredvid Ollama kan den bli aktiv och knäcka alla Ollama-klienter.
+
+Acceptance criteria:
+- Varje endpoint har en tjänsttyp (ollama, whisper). Befintliga rader blir ollama.
+- Det finns en aktiv rad per tjänsttyp, och växling sker inom typen.
+- GET /api/ollama/active fungerar oförändrat och svarar bara med ollama-rader.
+- En ny läsväg ger aktiv endpoint för en given typ, utan nätverksanrop.
+- Kortet på portalen visar typen.
+
+Verification: prov som anropar routerna, inte bara modulen. Ett prov visar att en aktiv whisper-rad inte ändrar svaret från /api/ollama/active.
+
+- ID: `01M7JMBJVC7CBAZMPTTRABGDBC`
+- Type: feature
+- Actor: ai:claude-opus-5-5
+
+---
+
+## [P3][done] [portal] Delade .md-läsvyer: utskriftslayout (print-stilmall)
+
+Läsvyn för delade .md-filer (/share/{uid}/{fil}.md) renderas redan som HTML, men vid utskrift (Ctrl+P / dela till skrivare på mobil) följer skärmlayouten med: verktygsrad med filnamn och visa källa-länk, kortram, mörk bakgrund i mörkt läge, smal textkolumn. Lägg till @media print i share_render.py: dölj verktygsraden, vit bakgrund och svart text oavsett färgschema, ingen kortram/skugga, full sidbredd, sidbrytning undviks inne i rubrik+stycke, kodblock och tabeller, länkar visar inte URL-brus. Ursprungligt syfte vid registrering 2026-10-07 (beskrivningen blev fel: rendering fanns redan sedan fda0bab).
 
 - ID: `01M4B5F78PTN53PY91ZHXJJEMZ`
 - Type: improvement
