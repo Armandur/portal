@@ -3,6 +3,7 @@
 // skulle annars kunna byta ut listan mitt i en klickning.
 
 const OLLAMA_LIST = document.getElementById("ollama-endpoints");
+const OLLAMA_VARDAR = document.getElementById("ollama-vardar");
 const OLLAMA_MSG = document.getElementById("ollama-message");
 
 let ollamaBusy = false;
@@ -48,15 +49,38 @@ function varaktighet(minuter) {
   return rest ? `${timmar} h ${rest} min` : `${timmar} h`;
 }
 
-// Anspråket gäller värden, så det syns på varje endpoint som delar den.
-function renderAnsprak(ep) {
-  if (!ep.ansprak) return "";
-  const a = ep.ansprak;
-  const notis = a.notis ? ` - ${a.notis}` : "";
-  return `<p class="ollama-ansprak">
-    <strong>${escapeHtml(a.agare)}</strong> kör på värden ${escapeHtml(ep.vard)}
-    <span class="muted">${escapeHtml(varaktighet(a.minuter_kvar))} kvar${escapeHtml(notis)}</span>
-  </p>`;
+// Anspråket gäller värden, inte endpointen. Varje värd visas därför en gång,
+// skild från korten, så ett anspråk inte ser ut som två och inte ser ut att
+// höra ihop med Använd. API:t tar ett endpointnamn, och vilken endpoint på
+// värden som helst ger samma anspråk.
+function renderVardar(endpoints) {
+  const vardar = new Map();
+  endpoints.forEach((ep) => {
+    if (!vardar.has(ep.vard)) vardar.set(ep.vard, { ansprak: ep.ansprak, namn: [] });
+    vardar.get(ep.vard).namn.push(ep.name);
+  });
+  // Bokstavsordning, så raderna står still när aktiv endpoint byts.
+  const sorterade = [...vardar].sort(([a], [b]) => a.localeCompare(b, "sv"));
+  const rader = sorterade.map(([vard, v]) => {
+    const data = `data-name="${escapeHtml(v.namn[0])}" data-vard="${escapeHtml(vard)}"`;
+    const a = v.ansprak;
+    const lage = a
+      ? `<strong>${escapeHtml(a.agare)}</strong> kör
+         <span class="muted">${escapeHtml(varaktighet(a.minuter_kvar))} kvar${
+           a.notis ? ` - ${escapeHtml(a.notis)}` : ""}</span>`
+      : `<span class="muted">Ledig</span>`;
+    const knapp = a
+      ? `<button type="button" class="outline secondary ollama-slapp" ${data}>Släpp</button>`
+      : `<button type="button" class="outline ollama-ta" ${data}>Ta anspråk</button>`;
+    return `<li${a ? ' class="upptagen"' : ""}>
+      <span class="ollama-vardnamn"><strong>${escapeHtml(vard)}</strong>${
+        v.namn.length === 1 && v.namn[0] === vard
+          ? "" : ` <small class="muted">${escapeHtml(v.namn.join(", "))}</small>`}</span>
+      <span class="ollama-vardlage">${lage}</span>
+      ${knapp}
+    </li>`;
+  });
+  return `<h3>Anspråk per värd</h3><ul>${rader.join("")}</ul>`;
 }
 
 function renderEndpoints(endpoints) {
@@ -71,11 +95,6 @@ function renderEndpoints(endpoints) {
     .map((ep) => {
       const name = escapeHtml(ep.name);
       const aktiv = ep.is_active;
-      const anspraksknapp = ep.ansprak
-        ? `<button type="button" class="outline secondary ollama-slapp" data-name="${name}"
-                   data-vard="${escapeHtml(ep.vard)}">Släpp anspråk</button>`
-        : `<button type="button" class="outline ollama-ta" data-name="${name}"
-                   data-vard="${escapeHtml(ep.vard)}">Ta anspråk</button>`;
       const typ = escapeHtml(ep.typ);
       const knapp = aktiv
         ? `<span class="badge doing">Aktiv ${typ}</span>`
@@ -99,8 +118,7 @@ function renderEndpoints(endpoints) {
           ep.version ? ` <small class="muted">ollama ${escapeHtml(ep.version)}</small>` : ""
         }</p>
         ${renderLaddade(ep)}
-        ${renderAnsprak(ep)}
-        <div class="card-links">${knapp}${anspraksknapp}${ta_bort}</div>
+        <div class="card-links">${knapp}${ta_bort}</div>
       </article>`;
     })
     .join("");
@@ -114,13 +132,16 @@ function ollamaMelding(text, fel = false) {
 async function laddaEndpoints() {
   try {
     const data = await apiFetch("/api/ollama/endpoints?probe=1");
+    OLLAMA_VARDAR.innerHTML = data.length ? renderVardar(data) : "";
     OLLAMA_LIST.innerHTML = renderEndpoints(data);
   } catch (err) {
+    OLLAMA_VARDAR.innerHTML = "";
     OLLAMA_LIST.innerHTML = `<p class="muted">Kunde inte hämta endpoints: ${escapeHtml(err.message)}</p>`;
   }
 }
 
-OLLAMA_LIST.addEventListener("click", async (event) => {
+// Lyssnar på hela sektionen, eftersom anspråksknapparna ligger i värdlistan.
+document.getElementById("ollama").addEventListener("click", async (event) => {
   const pick = event.target.closest(".ollama-pick");
   const del = event.target.closest(".ollama-del");
   const ta = event.target.closest(".ollama-ta");
