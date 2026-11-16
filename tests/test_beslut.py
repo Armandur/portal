@@ -119,6 +119,21 @@ class SvarTest(_BeslutTest):
         self.assertEqual(self.kort(vy, "1")["svar"]["kommentar"], "Kör.")
         self.assertEqual(vy["summary"]["ja"], 1)
 
+    def test_bara_skickade_falt_andras(self):
+        """Sidan skickar val och kommentar var för sig. Ett anrop med bara det
+        ena fältet får inte nolla det andra."""
+        self.svara("1", "ja", "Första.")
+        self.client.post("/api/beslut/vy/svar", json={"kort": "1", "kommentar": "Ny text."})
+        k = self.kort(self.client.get("/api/beslut/vy").json(), "1")["svar"]
+        self.assertEqual((k["val"], k["kommentar"]), ("ja", "Ny text."))
+        self.client.post("/api/beslut/vy/svar", json={"kort": "1", "val": "nej"})
+        k = self.kort(self.client.get("/api/beslut/vy").json(), "1")["svar"]
+        self.assertEqual((k["val"], k["kommentar"]), ("nej", "Ny text."))
+        # Tom sträng avmarkerar valet, till skillnad från ett utelämnat fält.
+        self.client.post("/api/beslut/vy/svar", json={"kort": "1", "val": ""})
+        k = self.kort(self.client.get("/api/beslut/vy").json(), "1")["svar"]
+        self.assertEqual((k["val"], k["kommentar"]), ("", "Ny text."))
+
     def test_flerval_tar_alternativ_och_vet_ej_men_inte_ja(self):
         self.assertEqual(self.svara("2", "egen", "Hellre snabbt").status_code, 200)
         self.assertEqual(self.client.get("/api/beslut/vy").json()["summary"]["valt"], 1)

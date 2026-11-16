@@ -9,6 +9,10 @@ const $ = (s) => document.querySelector(s);
 
 let vy = null;
 let osparat = 0;
+// Sparningarna går en i taget. En kommentar som sparas när fältet lämnas ska
+// vara framme innan valet från samma tryck skickas, annars kan svaret på valet
+// rita om rutan med den gamla texten.
+let ko = Promise.resolve();
 
 function el(tagg, klass, text) {
   const e = document.createElement(tagg);
@@ -97,6 +101,7 @@ function ritaKort(k) {
   ta.value = s.kommentar || "";
   ta.disabled = Boolean(vy.closed_at);
   ta.setAttribute("aria-label", "Kommentar till " + k.titel);
+  ta.addEventListener("input", () => { s.kommentar = ta.value; });
   autospara(ta, id, () => spara(id, { kommentar: ta.value }, false));
   kort.append(ta);
 
@@ -156,11 +161,16 @@ function rakna() {
   vy.summary = m;
 }
 
-async function spara(id, andring, ritaOm = true) {
+function spara(id, andring, ritaOm = true) {
+  ko = ko.then(() => sparaNu(id, andring, ritaOm));
+  return ko;
+}
+
+// Skickar bara fältet som ändrats. Servern behåller det andra.
+async function sparaNu(id, andring, ritaOm) {
   const k = vy.beslut.find((b) => b.id === id);
-  const nu = { val: k.svar.val, kommentar: k.svar.kommentar, ...andring };
   try {
-    const svar = await apiFetch(`${API}/svar`, { method: "POST", body: JSON.stringify({ kort: id, ...nu }) });
+    const svar = await apiFetch(`${API}/svar`, { method: "POST", body: JSON.stringify({ kort: id, ...andring }) });
     Object.assign(k, svar);
     rakna();
     if (ritaOm) rita();

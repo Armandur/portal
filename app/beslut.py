@@ -231,8 +231,11 @@ def lista() -> list[dict]:
     return vyer
 
 
-def svara(slug: str, kort_id: str, val: str, kommentar: str) -> dict | None:
-    """Rasmus svar på ett kort. None om vyn eller kortet saknas."""
+def svara(slug: str, kort_id: str, val: str | None = None, kommentar: str | None = None) -> dict | None:
+    """Rasmus svar på ett kort. None om vyn eller kortet saknas.
+
+    Ett utelämnat fält behåller sitt sparade värde.
+    """
     conn = get_conn()
     try:
         vy = conn.execute("SELECT id, closed_at FROM beslut_vyer WHERE slug = ?", (slug,)).fetchone()
@@ -244,8 +247,12 @@ def svara(slug: str, kort_id: str, val: str, kommentar: str) -> dict | None:
                            (vy["id"], kort_id)).fetchone()
         if row is None:
             return None
-        if val not in _tillatna_val(json.loads(row["data"])):
+        if val is not None and val not in _tillatna_val(json.loads(row["data"])):
             raise OgiltigtSvar("Valet finns inte på det här kortet.")
+        forra = conn.execute("SELECT val, kommentar FROM beslut_svar WHERE vy_id = ? AND kort_id = ?",
+                             (vy["id"], kort_id)).fetchone()
+        val = val if val is not None else (forra["val"] if forra else "")
+        kommentar = kommentar if kommentar is not None else (forra["kommentar"] if forra else "")
         conn.execute(
             """INSERT INTO beslut_svar (vy_id, kort_id, val, kommentar, andrad) VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(vy_id, kort_id) DO UPDATE SET

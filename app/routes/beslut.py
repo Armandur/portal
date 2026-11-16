@@ -102,9 +102,13 @@ class VyPatch(BaseModel):
 
 
 class SvarIn(BaseModel):
+    """Bara fälten som skickas ändras. Sidan skickar val och kommentar var för
+    sig, och ett anrop med ett gammalt värde i det andra fältet skulle annars
+    skriva över det som just sparats."""
+
     kort: str = Field(max_length=20)
-    val: str = Field("", max_length=20)
-    kommentar: str = Field("", max_length=4000)
+    val: str | None = Field(None, max_length=20)
+    kommentar: str | None = Field(None, max_length=4000)
 
 
 class KommentarIn(BaseModel):
@@ -161,7 +165,9 @@ def ta_bort_vy(slug: str):
 @router.post("/{slug}/svar")
 def svara(slug: str, payload: SvarIn):
     try:
-        kort = beslut.svara(slug, payload.kort, payload.val, payload.kommentar)
+        andring = {f: getattr(payload, f) for f in ("val", "kommentar")
+                   if f in payload.model_fields_set and getattr(payload, f) is not None}
+        kort = beslut.svara(slug, payload.kort, **andring)
     except beslut.Stangd as fel:
         raise HTTPException(409, str(fel))
     except beslut.OgiltigtSvar as fel:
