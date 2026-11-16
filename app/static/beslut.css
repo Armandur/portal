@@ -76,3 +76,10 @@ textarea { min-height: 4.5rem; margin-bottom: .2rem; }
 .skicka .lyssnar-ja { color: var(--val-ja); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (min-width: 768px) { .skicka button { width: auto; } }
+
+/* Ett nytt agentsvar blinkar till tre gånger och behåller etiketten Nytt. */
+.agent.ny { border-style: solid; border-color: var(--pico-primary); animation: blink 1s ease-in-out 3; }
+.ny-tagg { display: inline-block; margin-left: .4rem; padding: 0 .4rem; border-radius: .25rem; font-size: .72rem;
+  background: var(--pico-primary); color: var(--pico-primary-inverse); vertical-align: middle; }
+@keyframes blink { 50% { background: color-mix(in srgb, var(--pico-primary) 22%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .agent.ny { animation: none; } }

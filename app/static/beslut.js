@@ -31,8 +31,9 @@ function tid(iso) {
   return iso ? iso.slice(0, 16).replace("T", " ") : "";
 }
 
-function agentRuta(text) {
+function agentRuta(text, nyckel) {
   const c = el("div", "agent");
+  c.dataset.agent = nyckel;
   c.append(el("span", "etikett", (vy.agentnamn || "Agenten") + " svarar:"), document.createTextNode(text));
   return c;
 }
@@ -108,7 +109,7 @@ function ritaKort(k) {
   const st = el("div", "status", s.andrad ? "Sparat " + tid(s.andrad) : "");
   st.id = "status-" + id;
   kort.append(st);
-  if (s.agent) kort.append(agentRuta(s.agent));
+  if (s.agent) kort.append(agentRuta(s.agent, id));
   return kort;
 }
 
@@ -132,7 +133,7 @@ function rita() {
   if (document.activeElement !== hela) hela.value = vy.kommentar || "";
   hela.disabled = Boolean(vy.closed_at);
   $("#status-hela").textContent = vy.kommentar_andrad ? "Sparat " + tid(vy.kommentar_andrad) : "";
-  $("#hela-agent").replaceChildren(...(vy.agent ? [agentRuta(vy.agent)] : []));
+  $("#hela-agent").replaceChildren(...(vy.agent ? [agentRuta(vy.agent, "hela")] : []));
   lyssnarRad();
   sammanfatta();
 }
@@ -235,6 +236,8 @@ $("#skicka").addEventListener("click", async () => {
     const svar = await apiFetch(`${API}/skicka`, { method: "POST" });
     Object.assign(vy, svar);
     lyssnarRad(svar.skickad_at);
+    snabbTill = Date.now() + SNABB_MS;
+    planera(3000);
   } catch (fel) {
     $("#lyssnar").textContent = "Kunde inte skicka. Försök igen. (" + fel.message + ")";
   } finally {
@@ -255,12 +258,54 @@ async function ladda() {
 ladda();
 // Agentens svar och omskrivna kort dyker upp utan omladdning. Inget ritas om
 // medan något skrivs, annars försvinner texten under fingrarna.
-setInterval(async () => {
-  if (!vy || osparat > 0 || document.activeElement?.tagName === "TEXTAREA") return;
-  try {
-    const nytt = await apiFetch(API);
-    if (JSON.stringify(nytt) !== JSON.stringify(vy)) { vy = nytt; rita(); }
-  } catch (fel) {
-    console.warn("Omladdningen misslyckades:", fel);
+// Efter Skicka till agenten hämtar sidan oftare en stund, så svaret syns
+// inom några sekunder i stället för inom en kvart minut.
+const SNABB_MS = 3 * 60 * 1000;
+let snabbTill = 0;
+let nasta = null;
+
+function planera(ms) {
+  clearTimeout(nasta);
+  nasta = setTimeout(hamtaIgen, ms);
+}
+
+// När varje agentsvar senast ändrades, per kort och för hela vyn.
+function agentTider(v) {
+  const tider = { hela: v.agent ? v.agent_andrad : null };
+  for (const k of v.beslut) tider[k.id] = k.svar.agent ? k.svar.agent_andrad : null;
+  return tider;
+}
+
+// Nya eller ändrade agentsvar blinkar till och får etiketten Nytt. Sidan
+// skrollar till det första, så Rasmus ser att svaret kommit.
+function visaNya(forra) {
+  const nu = agentTider(vy);
+  const nya = Object.keys(nu).filter((k) => nu[k] && nu[k] !== forra[k]);
+  const rutor = nya.map((k) => document.querySelector(`.agent[data-agent="${CSS.escape(k)}"]`)).filter(Boolean);
+  for (const ruta of rutor) {
+    ruta.classList.add("ny");
+    ruta.querySelector(".etikett").append(el("span", "ny-tagg", "Nytt"));
   }
-}, 15000);
+  if (rutor.length) {
+    const lugnt = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rutor[0].scrollIntoView({ behavior: lugnt ? "auto" : "smooth", block: "center" });
+  }
+}
+
+async function hamtaIgen() {
+  if (vy && osparat === 0 && document.activeElement?.tagName !== "TEXTAREA") {
+    try {
+      const nytt = await apiFetch(API);
+      if (JSON.stringify(nytt) !== JSON.stringify(vy)) {
+        const forra = agentTider(vy);
+        vy = nytt;
+        rita();
+        visaNya(forra);
+      }
+    } catch (fel) {
+      console.warn("Omladdningen misslyckades:", fel);
+    }
+  }
+  planera(Date.now() < snabbTill ? 3000 : 15000);
+}
+planera(15000);
