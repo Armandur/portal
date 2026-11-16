@@ -247,7 +247,7 @@ BAS = requests.get("http://ubuntu-ai:8890/api/ollama/active/whisper").json()["ur
 ```
 
 En ny endpoint blir ollama om `typ` saknas. Den första endpointen av en typ
-blir aktiv direkt. En aktiv endpoint kan inte byta typ. Kortet sonderar bara
+blir aktiv direkt. En registrerad endpoint kan inte byta typ. Kortet sonderar bara
 ollama-raderna, eftersom sonden frågar efter ollamas egna vägar.
 
 #### Anspråk på en maskin

@@ -298,6 +298,17 @@ class TjansttypRouteTest(_VaxlarTest):
         self.assertEqual(svar.status_code, 400)
         self.assertEqual(self.client.get("/api/ollama/active").json()["name"], "tervo2")
 
+    def test_inaktiv_rad_kan_inte_byta_typ(self):
+        self._whisper()
+        self._whisper("annan-whisper", "http://annan.test:9000")
+        svar = self.client.post(
+            "/api/ollama/endpoints",
+            json={"name": "annan-whisper", "url": "http://annan.test:9000", "typ": "ollama"},
+        )
+        self.assertEqual(svar.status_code, 400)
+        rader = {r["name"]: r for r in self.client.get("/api/ollama/endpoints").json()}
+        self.assertEqual(rader["annan-whisper"]["typ"], "whisper")
+
     def test_uppdatering_utan_typ_behaller_typen(self):
         self._whisper()
         self.client.post(

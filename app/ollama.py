@@ -205,7 +205,7 @@ def add_endpoint(
     """Lägger till eller uppdaterar en endpoint.
 
     Utelämnad typ betyder ollama för en ny rad och oförändrad typ för en
-    befintlig. Utelämnad värd betyder endpointens namn för en ny rad och
+    befintlig. En befintlig rad kan inte byta typ. Utelämnad värd betyder endpointens namn för en ny rad och
     oförändrad värd för en befintlig, så en uppdatering inte tyst bryter
     ett delat anspråk. Den första raden av en typ blir aktiv, så varje typ
     som finns också har ett svar.
@@ -229,10 +229,12 @@ def add_endpoint(
                 (name, url, desc, int(stopgap), typ, vard or name, now, now),
             )
         else:
-            if typ and typ != befintlig["typ"] and befintlig["is_active"]:
+            # Typbyte nekas helt. En whisper som blev ollama av misstag kunde
+            # annars växlas in och ge ollama-klienterna en whisper-adress.
+            if typ and typ != befintlig["typ"]:
                 raise OllamaError(
-                    f"{name} är aktiv för {befintlig['typ']} och kan inte byta typ - "
-                    "växla till en annan först."
+                    f"{name} är registrerad som {befintlig['typ']} och kan inte byta "
+                    "typ. Ta bort den och lägg till den igen med den nya typen."
                 )
             typ = typ or befintlig["typ"]
             conn.execute(
