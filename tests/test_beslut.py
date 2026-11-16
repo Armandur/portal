@@ -1,6 +1,7 @@
 import copy
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -250,6 +251,48 @@ class StangTest(_BeslutTest):
         self.assertEqual(self.client.delete("/api/beslut/vy").status_code, 404)
 
 
+class SkickaTest(_BeslutTest):
+    def setUp(self):
+        super().setUp()
+        self.skapa()
+
+    def test_ingen_lyssnar_fran_borjan(self):
+        vy = self.client.get("/api/beslut/vy").json()
+        self.assertFalse(vy["lyssnar"])
+        self.assertIsNone(vy["skickad_at"])
+
+    def test_lyssnaren_ser_trycket(self):
+        forst = self.client.post("/api/beslut/vy/lyssnar", json={"namn": "Claude"})
+        self.assertEqual(forst.status_code, 200)
+        self.assertIsNone(forst.json()["skickad_at"])
+        vy = self.client.get("/api/beslut/vy").json()
+        self.assertTrue(vy["lyssnar"])
+        self.assertEqual(vy["lyssnar_namn"], "Claude")
+
+        tryck = self.client.post("/api/beslut/vy/skicka")
+        self.assertEqual(tryck.status_code, 200)
+        self.assertTrue(tryck.json()["lyssnar"])
+        efter = self.client.post("/api/beslut/vy/lyssnar", json={"namn": "Claude"}).json()
+        self.assertEqual(efter["skickad_at"], tryck.json()["skickad_at"])
+
+    def test_tyst_lyssnare_raknas_inte(self):
+        self.client.post("/api/beslut/vy/lyssnar", json={"namn": "Claude"})
+        gammal = (datetime.now() - timedelta(seconds=beslut.LYSSNAR_SEKUNDER + 5)).isoformat()
+        conn = db.get_conn()
+        conn.execute("UPDATE beslut_vyer SET lyssnar_at = ?", (gammal,))
+        conn.commit()
+        conn.close()
+        self.assertFalse(self.client.get("/api/beslut/vy").json()["lyssnar"])
+
+    def test_stangd_och_okand_vy(self):
+        self.assertEqual(self.client.post("/api/beslut/finns-ej/skicka").status_code, 404)
+        self.assertEqual(self.client.post("/api/beslut/finns-ej/lyssnar", json={}).status_code, 404)
+        with patch.object(testruns, "kommentera_task", return_value=(True, None)):
+            self.client.post("/api/beslut/vy/close")
+        self.assertEqual(self.client.post("/api/beslut/vy/skicka").status_code, 409)
+        self.assertIsNotNone(self.client.post("/api/beslut/vy/lyssnar", json={}).json()["closed_at"])
+
+
 class SidorTest(_BeslutTest):
     def test_vyn_och_listan_renderas(self):
         d = copy.deepcopy(DEF)
@@ -259,6 +302,7 @@ class SidorTest(_BeslutTest):
         self.assertEqual(sida.status_code, 200)
         self.assertIn('data-slug="vy"', sida.text)
         self.assertIn('<script src="/static/beslut.js">', sida.text)
+        self.assertIn('id="skicka"', sida.text)
         lista = self.client.get("/beslut")
         self.assertEqual(lista.status_code, 200)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", lista.text)

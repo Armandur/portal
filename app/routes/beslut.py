@@ -115,6 +115,10 @@ class KommentarIn(BaseModel):
     kommentar: str = Field("", max_length=4000)
 
 
+class LyssnaIn(BaseModel):
+    namn: str | None = Field(None, max_length=60)
+
+
 class AgentIn(BaseModel):
     kort: str | None = Field(None, max_length=20)
     text: str = Field(min_length=1, max_length=8000)
@@ -193,6 +197,27 @@ def agent_svarar(slug: str, payload: AgentIn):
     if not beslut.agent_svarar(slug, payload.kort, payload.text):
         raise HTTPException(404, "Beslutsvyn eller kortet finns inte.")
     return {"status": "sparat"}
+
+
+@router.post("/{slug}/skicka")
+def skicka(slug: str):
+    """Knappen Skicka till agenten. Väcker den som kör `svc beslut vanta`."""
+    try:
+        svar = beslut.skicka(slug)
+    except beslut.Stangd as fel:
+        raise HTTPException(409, str(fel))
+    if svar is None:
+        raise _saknas(slug)
+    return svar
+
+
+@router.post("/{slug}/lyssnar")
+def lyssnar(slug: str, payload: LyssnaIn):
+    """`svc beslut vanta` hör av sig här, så sidan vet att någon lyssnar."""
+    svar = beslut.lyssna(slug, payload.namn)
+    if svar is None:
+        raise _saknas(slug)
+    return svar
 
 
 @router.post("/{slug}/close")

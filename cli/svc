@@ -13,6 +13,7 @@ import re
 import subprocess
 import tempfile
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -573,6 +574,51 @@ def cmd_beslut_svara_hela(args):
     print("Svar sparat under kommentaren till hela vyn.")
 
 
+def _lyssna(slug, namn):
+    """Ett varv mot portalen. None när portalen inte svarar, till exempel
+    under en omstart. Då ska väntan fortsätta, inte avbrytas."""
+    req = urllib.request.Request(
+        f"{BASE_URL}/api/beslut/{slug}/lyssnar",
+        data=json.dumps({"namn": namn}).encode("utf-8"), method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            print(f"Beslutsvyn '{slug}' finns inte.", file=sys.stderr)
+            sys.exit(1)
+        return None
+    except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
+        return None
+
+
+def cmd_beslut_vanta(args):
+    """Väntar tills Rasmus trycker Skicka till agenten och skriver då ut svaren.
+
+    Körs i bakgrunden av agenten. När kommandot avslutas väcks sessionen.
+    """
+    slut = time.monotonic() + args.timeout * 60 if args.timeout else None
+    forsta = None
+    while True:
+        lage = _lyssna(args.slug, args.namn)
+        if lage is not None:
+            if forsta is None:
+                forsta = lage
+            elif lage["skickad_at"] != forsta["skickad_at"]:
+                print("Rasmus tryckte Skicka till agenten.\n")
+                cmd_beslut_svar(argparse.Namespace(slug=args.slug, json=False))
+                return
+            if lage["closed_at"]:
+                print(f"Beslutsvyn '{args.slug}' är stängd. Slutar vänta.")
+                return
+        if slut is not None and time.monotonic() > slut:
+            print(f"Ingen har tryckt på {args.timeout} minuter. Slutar vänta.")
+            sys.exit(3)
+        time.sleep(args.intervall)
+
+
 def cmd_beslut_close(args):
     data = _request("POST", f"/api/beslut/{args.slug}/close", {})
     s = data["summary"]
@@ -791,6 +837,20 @@ def main():
     q.add_argument("slug")
     q.add_argument("text")
     q.set_defaults(func=cmd_beslut_svara_hela)
+
+    q = bsub.add_parser(
+        "vanta",
+        help="Vänta tills Rasmus trycker Skicka till agenten",
+        description="Kör i bakgrunden. Avslutas och skriver ut svaren när Rasmus "
+                    "trycker Skicka till agenten. Sidan visar att någon lyssnar "
+                    "så länge kommandot kör.",
+    )
+    q.add_argument("slug")
+    q.add_argument("--namn", help="Namnet sidan visar, t.ex. 'Claude (portal)'")
+    q.add_argument("--timeout", type=int, default=480,
+                   help="Minuter innan väntan ges upp (standard 480, 0 = aldrig)")
+    q.add_argument("--intervall", type=float, default=3, help=argparse.SUPPRESS)
+    q.set_defaults(func=cmd_beslut_vanta)
 
     q = bsub.add_parser("close", help="Stäng vyn och kommentera tasken")
     q.add_argument("slug")

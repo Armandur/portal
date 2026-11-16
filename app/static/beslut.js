@@ -133,6 +133,7 @@ function rita() {
   hela.disabled = Boolean(vy.closed_at);
   $("#status-hela").textContent = vy.kommentar_andrad ? "Sparat " + tid(vy.kommentar_andrad) : "";
   $("#hela-agent").replaceChildren(...(vy.agent ? [agentRuta(vy.agent)] : []));
+  lyssnarRad();
   sammanfatta();
 }
 
@@ -182,7 +183,12 @@ async function sparaNu(id, andring, ritaOm) {
   }
 }
 
-async function sparaHela() {
+function sparaHela() {
+  ko = ko.then(sparaHelaNu);
+  return ko;
+}
+
+async function sparaHelaNu() {
   try {
     const svar = await apiFetch(`${API}/kommentar`, {
       method: "POST", body: JSON.stringify({ kommentar: $("#hela-text").value }),
@@ -197,6 +203,45 @@ async function sparaHela() {
 }
 
 autospara($("#hela-text"), "hela", sparaHela);
+
+// Visar om någon agent kör `svc beslut vanta` just nu, så Rasmus vet om
+// knappen når fram eller om han ska skriva i chatten.
+function lyssnarRad(skickat) {
+  const rad = $("#lyssnar");
+  const namn = vy.lyssnar_namn || vy.agentnamn || "Agenten";
+  const delar = [];
+  if (skickat) {
+    delar.push("Skickat " + tid(skickat) + ".");
+    delar.push(vy.lyssnar ? namn + " har fått beskedet."
+      : "Ingen agent lyssnade, så säg till i chatten.");
+  } else {
+    if (vy.skickad_at) delar.push("Senast skickat " + tid(vy.skickad_at) + ".");
+    delar.push(vy.lyssnar ? namn + " lyssnar och får besked direkt."
+      : "Ingen agent lyssnar just nu. Säg till i chatten i stället.");
+  }
+  rad.textContent = delar.join(" ");
+  rad.classList.toggle("lyssnar-ja", vy.lyssnar);
+  $("#skicka").disabled = Boolean(vy.closed_at);
+}
+
+$("#skicka").addEventListener("click", async () => {
+  const knapp = $("#skicka");
+  knapp.disabled = true;
+  knapp.setAttribute("aria-busy", "true");
+  // Lämna rutan först, så en kommentar som skrivs nu sparas före beskedet.
+  if (document.activeElement?.tagName === "TEXTAREA") document.activeElement.blur();
+  try {
+    await ko;
+    const svar = await apiFetch(`${API}/skicka`, { method: "POST" });
+    Object.assign(vy, svar);
+    lyssnarRad(svar.skickad_at);
+  } catch (fel) {
+    $("#lyssnar").textContent = "Kunde inte skicka. Försök igen. (" + fel.message + ")";
+  } finally {
+    knapp.removeAttribute("aria-busy");
+    knapp.disabled = Boolean(vy.closed_at);
+  }
+});
 
 async function ladda() {
   try {

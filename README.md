@@ -217,8 +217,17 @@ svc beslut svar portal-3650
 svc beslut svara portal-3650 2 "Svaret under kort 2."
 svc beslut svara-hela portal-3650 "Svaret under helhetskommentaren."
 svc beslut update portal-3650 --file portal-3650.beslut.json
+svc beslut vanta portal-3650 --namn "Claude (portal)"   # i bakgrunden
 svc beslut close portal-3650
 ```
+
+Knappen **Skicka till agenten** längst ner på sidan väcker agenten.
+Agenten kör `svc beslut vanta` i bakgrunden. Kommandot hör av sig till
+portalen var tredje sekund och avslutas med svaren när Rasmus trycker. Claude
+Code väcker sessionen när ett bakgrundskommando avslutas. Sidan visar om någon
+lyssnar. Har ingen hört av sig på 20 sekunder står det att Rasmus ska säga
+till i chatten. Kommandot tål att portalen startas om och ger upp efter
+`--timeout` minuter (standard 480).
 
 Definitionen har samma form som beslutsvy-skillens `.beslut.json`:
 `titel`, `underrubrik`, `underlag` (`{text, url}`), `ingress`, `agentnamn`
@@ -376,6 +385,8 @@ Interaktiv API-dokumentation: http://ubuntu-ai:8890/api/docs
 | POST | /api/beslut/{slug}/svar | Rasmus svar på ett kort |
 | POST | /api/beslut/{slug}/kommentar | Rasmus kommentar till hela vyn |
 | POST | /api/beslut/{slug}/agent | Agentens svar under ett kort eller hela vyn |
+| POST | /api/beslut/{slug}/skicka | Knappen Skicka till agenten |
+| POST | /api/beslut/{slug}/lyssnar | En väntande agent hör av sig |
 | POST | /api/beslut/{slug}/close | Stäng och kommentera backlog-tasken |
 | DELETE | /api/beslut/{slug} | Ta bort beslutsvy |
 

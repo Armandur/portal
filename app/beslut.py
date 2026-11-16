@@ -10,16 +10,19 @@ Definitionen valideras i routen. Här litar modulen på formen.
 """
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app import testruns
 from app.config import PORTAL_PORT, SERVICE_HOST
-from app.database import get_conn
+from app.database import _ensure_column, get_conn
 
 VAL_JA_NEJ = ("ja", "nej")
 VET_EJ = "vet-ej"
 VALTEXT = {"ja": "Ja", "nej": "Nej", VET_EJ: "Vet inte än", "": "Obesvarat"}
 HUVUDFALT = ("titel", "underrubrik", "underlag", "ingress", "agentnamn")
+# `svc beslut vanta` hör av sig med några sekunders mellanrum. Har det gått
+# längre än så här sedan sist lyssnar ingen agent, och sidan säger det.
+LYSSNAR_SEKUNDER = 20
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS beslut_vyer (
@@ -33,7 +36,10 @@ CREATE TABLE IF NOT EXISTS beslut_vyer (
     agent TEXT,
     agent_andrad TEXT,
     created_at TEXT NOT NULL,
-    closed_at TEXT
+    closed_at TEXT,
+    skickad_at TEXT,
+    lyssnar_at TEXT,
+    lyssnar_namn TEXT
 );
 
 CREATE TABLE IF NOT EXISTS beslut_kort (
@@ -70,6 +76,8 @@ def init_schema() -> None:
     conn = get_conn()
     try:
         conn.executescript(_SCHEMA)
+        for kolumn in ("skickad_at", "lyssnar_at", "lyssnar_namn"):
+            _ensure_column(conn, "beslut_vyer", kolumn, "TEXT")
         conn.commit()
     finally:
         conn.close()
@@ -210,6 +218,9 @@ def hamta(slug: str) -> dict | None:
         "agent_andrad": vy["agent_andrad"],
         "created_at": vy["created_at"],
         "closed_at": vy["closed_at"],
+        "skickad_at": vy["skickad_at"],
+        "lyssnar": _lyssnar(vy["lyssnar_at"]),
+        "lyssnar_namn": vy["lyssnar_namn"],
         "beslut": kort,
         "summary": sammanfatta(kort),
         "url": vy_url(vy["slug"]),
@@ -310,6 +321,45 @@ def agent_svarar(slug: str, kort_id: str | None, text: str) -> bool:
         return True
     finally:
         conn.close()
+
+
+def _lyssnar(lyssnar_at: str | None) -> bool:
+    if not lyssnar_at:
+        return False
+    return datetime.fromisoformat(lyssnar_at) > datetime.now() - timedelta(seconds=LYSSNAR_SEKUNDER)
+
+
+def skicka(slug: str) -> dict | None:
+    """Rasmus trycker Skicka till agenten. Den som väntar ser att tiden ändras."""
+    conn = get_conn()
+    try:
+        vy = conn.execute("SELECT id, closed_at, lyssnar_at, lyssnar_namn FROM beslut_vyer WHERE slug = ?",
+                          (slug,)).fetchone()
+        if vy is None:
+            return None
+        if vy["closed_at"]:
+            raise Stangd("Beslutsvyn är stängd.")
+        nu = _nu()
+        conn.execute("UPDATE beslut_vyer SET skickad_at = ? WHERE id = ?", (nu, vy["id"]))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"skickad_at": nu, "lyssnar": _lyssnar(vy["lyssnar_at"]), "lyssnar_namn": vy["lyssnar_namn"]}
+
+
+def lyssna(slug: str, namn: str | None) -> dict | None:
+    """En väntande agent hör av sig. Svarar med det den behöver för att se ett tryck."""
+    conn = get_conn()
+    try:
+        vy = conn.execute("SELECT id, skickad_at, closed_at FROM beslut_vyer WHERE slug = ?", (slug,)).fetchone()
+        if vy is None:
+            return None
+        conn.execute("UPDATE beslut_vyer SET lyssnar_at = ?, lyssnar_namn = ? WHERE id = ?",
+                     (_nu(), namn, vy["id"]))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"skickad_at": vy["skickad_at"], "closed_at": vy["closed_at"]}
 
 
 def valtext(kort: dict, val: str) -> str:

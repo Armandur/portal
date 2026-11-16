@@ -70,7 +70,10 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   rekommenderat alternativ. Svaren följer kortets id, inte texten
   (tvärtom mot testlistorna), och ett kort som ändrats efter svaret flaggas.
   `close` kommenterar tasken via `testruns.kommentera_task`. Sidan ritas i
-  `static/beslut.js` med textContent, aldrig innerHTML.
+  `static/beslut.js` med textContent, aldrig innerHTML. Knappen Skicka till
+  agenten sätter `skickad_at`. `svc beslut vanta` hör av sig på
+  `/lyssnar` och avslutas när tiden ändras, så agentens bakgrundskommando
+  väcker sessionen. `lyssnar_at` äldre än 20 s betyder att ingen lyssnar.
 - `app/ports.py` - `ss -tlnp`-skanning (subprocess), ledig-port-logik,
   statusbedömning, reservationsstädning.
 - `app/ledger.py` - genererar och importerar
