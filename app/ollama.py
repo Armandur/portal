@@ -254,15 +254,24 @@ def add_endpoint(
 
 
 def delete_endpoint(name: str) -> bool:
-    """Tar bort en endpoint. Den aktiva i sin typ går inte att ta bort."""
+    """Tar bort en endpoint. Den aktiva i sin typ går inte att ta bort.
+
+    Undantaget är den enda raden av en annan typ än ollama. Den är alltid
+    aktiv och skulle annars sitta fast. Efteråt svarar `/active/{typ}` 503,
+    som innan typen hade någon rad. Ollama har alltid ett svar, eftersom
+    varje LLM-klient i varje projekt frågar efter det.
+    """
     name = validate_name(name)
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT is_active FROM ollama_endpoints WHERE name = ?", (name,)
+            "SELECT is_active, typ FROM ollama_endpoints WHERE name = ?", (name,)
         ).fetchone()
         if row is None:
             return False
-        if row["is_active"]:
+        ensam = conn.execute(
+            "SELECT COUNT(*) FROM ollama_endpoints WHERE typ = ?", (row["typ"],)
+        ).fetchone()[0] == 1
+        if row["is_active"] and not (ensam and row["typ"] != "ollama"):
             raise OllamaError(
                 "Den aktiva endpointen går inte att ta bort - växla till en "
                 "annan först."

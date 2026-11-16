@@ -319,11 +319,27 @@ class TjansttypRouteTest(_VaxlarTest):
         self.assertEqual(rad["dator3-whisper"]["typ"], "whisper")
         self.assertEqual(self.client.get("/api/ollama/active").json()["name"], "tervo2")
 
-    def test_aktiv_whisper_gar_inte_att_ta_bort(self):
+    def test_aktiv_whisper_med_syskon_gar_inte_att_ta_bort(self):
         self._whisper()
+        self._whisper("annan-whisper", "http://annan.test:9000")
         self.assertEqual(
             self.client.delete("/api/ollama/endpoints/dator3-whisper").status_code, 409
         )
+        self.assertEqual(
+            self.client.delete("/api/ollama/endpoints/annan-whisper").status_code, 200
+        )
+
+    def test_ensam_whisper_gar_att_ta_bort_och_ger_503(self):
+        self._whisper()
+        svar = self.client.delete("/api/ollama/endpoints/dator3-whisper")
+        self.assertEqual(svar.status_code, 200)
+        self.assertEqual(self.client.get("/api/ollama/active/whisper").status_code, 503)
+        self.assertEqual(self.client.get("/api/ollama/active").json()["name"], "tervo2")
+
+    def test_ensam_ollama_gar_inte_att_ta_bort(self):
+        # Seeden tervo2 är den enda ollama-raden
+        self.assertEqual(self.client.delete("/api/ollama/endpoints/tervo2").status_code, 409)
+        self.assertEqual(self.client.get("/api/ollama/active").status_code, 200)
 
     def test_probe_hoppar_over_andra_typer(self):
         self._whisper()

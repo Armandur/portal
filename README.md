@@ -247,7 +247,9 @@ BAS = requests.get("http://ubuntu-ai:8890/api/ollama/active/whisper").json()["ur
 ```
 
 En ny endpoint blir ollama om `typ` saknas. Den första endpointen av en typ
-blir aktiv direkt. En registrerad endpoint kan inte byta typ. Kortet sonderar bara
+blir aktiv direkt. En registrerad endpoint kan inte byta typ. Den aktiva
+endpointen i en typ går inte att ta bort, utom när den är ensam i en annan
+typ än ollama. Då svarar `/active/{typ}` 503 efteråt. Kortet sonderar bara
 ollama-raderna, eftersom sonden frågar efter ollamas egna vägar.
 
 #### Anspråk på en maskin
@@ -308,7 +310,7 @@ Interaktiv API-dokumentation: http://ubuntu-ai:8890/api/docs
 | POST | /api/ollama/endpoints/{name}/claim | Ta rådgivande anspråk på endpointens värd (`agare`, `minuter`, `notis`). 409 om någon annan hunnit före, även via en annan endpoint på samma värd |
 | DELETE | /api/ollama/endpoints/{name}/claim | Släpp värdens anspråk. `?agare=` släpper bara det egna |
 | POST | /api/ollama/active | Växla aktiv endpoint inom dess typ |
-| DELETE | /api/ollama/endpoints/{name} | Ta bort endpoint (inte den aktiva i sin typ) |
+| DELETE | /api/ollama/endpoints/{name} | Ta bort endpoint (inte den aktiva i sin typ, utom en ensam rad av annan typ än ollama) |
 | GET | /api/todos | Öppna todos per backlog-projekt |
 | GET | /api/shares | Aktiva delningar |
 | POST | /api/shares | Skapa delning (fil base64-kodad i JSON) |

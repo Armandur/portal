@@ -63,6 +63,10 @@ function renderEndpoints(endpoints) {
   if (!endpoints.length) {
     return `<p class="muted">Inga endpoints registrerade.</p>`;
   }
+  // Samma regel som servern: den aktiva får tas bort bara när den är ensam
+  // i en annan typ än ollama.
+  const perTyp = {};
+  endpoints.forEach((ep) => { perTyp[ep.typ] = (perTyp[ep.typ] || 0) + 1; });
   return endpoints
     .map((ep) => {
       const name = escapeHtml(ep.name);
@@ -77,7 +81,8 @@ function renderEndpoints(endpoints) {
         ? `<span class="badge doing">Aktiv ${typ}</span>`
         : `<button type="button" class="outline ollama-pick" data-name="${name}"
                    ${ollamaBusy ? `disabled aria-busy="true"` : ""}>Använd</button>`;
-      const ta_bort = aktiv
+      const lasst = aktiv && (ep.typ === "ollama" || perTyp[ep.typ] > 1);
+      const ta_bort = lasst
         ? ""
         : `<button type="button" class="outline secondary ollama-del" data-name="${name}"
                    aria-label="Ta bort ${name}">Ta bort</button>`;
