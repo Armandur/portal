@@ -11,8 +11,8 @@ from app import ollama
 from app.main import app
 
 
-class OllamaRouteTest(unittest.TestCase):
-    """Proven går via routen, inte via lagringsfunktionerna direkt."""
+class _VaxlarTest(unittest.TestCase):
+    """Egen databas per prov, seedad med tervo2."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -26,6 +26,10 @@ class OllamaRouteTest(unittest.TestCase):
         self.client.close()
         db.DB_PATH = self.original_db_path
         self.tmp.cleanup()
+
+
+class OllamaRouteTest(_VaxlarTest):
+    """Proven går via routen, inte via lagringsfunktionerna direkt."""
 
     def test_active_ger_seedad_endpoint(self):
         svar = self.client.get("/api/ollama/active")
@@ -210,6 +214,120 @@ class OllamaRouteTest(unittest.TestCase):
         )
         self.assertEqual(svar.status_code, 400)
         self.assertIn("http://", svar.json()["detail"])
+
+
+class TjansttypRouteTest(_VaxlarTest):
+    """Whisper bredvid ollama, via routerna."""
+
+    def _whisper(self, name="dator3-whisper", url="http://whisper.test:9000"):
+        return self.client.post(
+            "/api/ollama/endpoints", json={"name": name, "url": url, "typ": "whisper"}
+        )
+
+    def test_befintliga_rader_ar_ollama(self):
+        rader = self.client.get("/api/ollama/endpoints").json()
+        self.assertEqual([r["typ"] for r in rader], ["ollama"])
+
+    def test_aktiv_whisper_andrar_inte_active(self):
+        fore = self.client.get("/api/ollama/active").json()
+        self.assertEqual(self._whisper().status_code, 200)
+        self.assertEqual(
+            self.client.post("/api/ollama/active", json={"name": "dator3-whisper"}).status_code,
+            200,
+        )
+        self.assertEqual(self.client.get("/api/ollama/active").json(), fore)
+
+    def test_ny_lasvag_ger_aktiv_whisper(self):
+        self._whisper()
+        svar = self.client.get("/api/ollama/active/whisper")
+        self.assertEqual(svar.status_code, 200)
+        self.assertEqual(
+            svar.json(), {"name": "dator3-whisper", "url": "http://whisper.test:9000"}
+        )
+        self.assertEqual(
+            self.client.get("/api/ollama/active/ollama").json()["name"], "tervo2"
+        )
+
+    def test_forsta_raden_av_en_typ_blir_aktiv(self):
+        self._whisper()
+        self._whisper("annan-whisper", "http://annan.test:9000")
+        rader = {r["name"]: r for r in self.client.get("/api/ollama/endpoints").json()}
+        self.assertTrue(rader["dator3-whisper"]["is_active"])
+        self.assertFalse(rader["annan-whisper"]["is_active"])
+        self.assertTrue(rader["tervo2"]["is_active"])
+
+    def test_vaxling_sker_inom_typen(self):
+        self._whisper()
+        self._whisper("annan-whisper", "http://annan.test:9000")
+        self.client.post(
+            "/api/ollama/endpoints", json={"name": "windows", "url": "http://win.test:11434"}
+        )
+        self.client.post("/api/ollama/active", json={"name": "annan-whisper"})
+        self.assertEqual(self.client.get("/api/ollama/active").json()["name"], "tervo2")
+
+        self.client.post("/api/ollama/active", json={"name": "windows"})
+        self.assertEqual(
+            self.client.get("/api/ollama/active/whisper").json()["name"], "annan-whisper"
+        )
+        aktiva = [r["name"] for r in self.client.get("/api/ollama/endpoints").json()
+                  if r["is_active"]]
+        self.assertCountEqual(aktiva, ["windows", "annan-whisper"])
+
+    def test_ny_lasvag_ror_inte_natverket(self):
+        self._whisper()
+        with patch.object(ollama, "probe", side_effect=AssertionError("sonderade")):
+            svar = self.client.get("/api/ollama/active/whisper")
+        self.assertEqual(svar.status_code, 200)
+
+    def test_okand_typ_ger_404_och_saknad_aktiv_ger_503(self):
+        self.assertEqual(self.client.get("/api/ollama/active/bild").status_code, 404)
+        self.assertEqual(self.client.get("/api/ollama/active/whisper").status_code, 503)
+        self.assertEqual(
+            self.client.post(
+                "/api/ollama/endpoints",
+                json={"name": "x", "url": "http://x.test", "typ": "bild"},
+            ).status_code,
+            400,
+        )
+
+    def test_aktiv_rad_kan_inte_byta_typ(self):
+        svar = self.client.post(
+            "/api/ollama/endpoints",
+            json={"name": "tervo2", "url": "http://192.168.1.2:11434", "typ": "whisper"},
+        )
+        self.assertEqual(svar.status_code, 400)
+        self.assertEqual(self.client.get("/api/ollama/active").json()["name"], "tervo2")
+
+    def test_uppdatering_utan_typ_behaller_typen(self):
+        self._whisper()
+        self.client.post(
+            "/api/ollama/endpoints",
+            json={"name": "dator3-whisper", "url": "http://whisper.test:9001"},
+        )
+        rad = {r["name"]: r for r in self.client.get("/api/ollama/endpoints").json()}
+        self.assertEqual(rad["dator3-whisper"]["typ"], "whisper")
+        self.assertEqual(self.client.get("/api/ollama/active").json()["name"], "tervo2")
+
+    def test_aktiv_whisper_gar_inte_att_ta_bort(self):
+        self._whisper()
+        self.assertEqual(
+            self.client.delete("/api/ollama/endpoints/dator3-whisper").status_code, 409
+        )
+
+    def test_probe_hoppar_over_andra_typer(self):
+        self._whisper()
+        sonderade = []
+
+        def falsk_probe(url, timeout=None):
+            sonderade.append(url)
+            return {"up": True, "models": [], "laddade": [], "version": None}
+
+        with patch.object(ollama, "probe", side_effect=falsk_probe):
+            rader = {r["name"]: r for r in
+                     self.client.get("/api/ollama/endpoints?probe=1").json()}
+        self.assertEqual(sonderade, ["http://192.168.1.2:11434"])
+        self.assertNotIn("up", rader["dator3-whisper"])
+        self.assertTrue(rader["tervo2"]["up"])
 
 
 if __name__ == "__main__":

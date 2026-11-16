@@ -1,5 +1,5 @@
-// Ollama-växlaren: visar registrerade endpoints, vilken som är aktiv och om
-// de svarar. Egen fil och egen uppdateringstakt - kortvyns 30-sekundersvarv
+// Växlaren: visar registrerade endpoints, vilken som är aktiv per tjänsttyp
+// och om ollama-raderna svarar. Egen fil och egen uppdateringstakt - kortvyns 30-sekundersvarv
 // skulle annars kunna byta ut listan mitt i en klickning.
 
 const OLLAMA_LIST = document.getElementById("ollama-endpoints");
@@ -71,8 +71,9 @@ function renderEndpoints(endpoints) {
                    >Släpp anspråk</button>`
         : `<button type="button" class="outline ollama-ta" data-name="${name}"
                    >Ta anspråk</button>`;
+      const typ = escapeHtml(ep.typ);
       const knapp = aktiv
-        ? `<span class="badge doing">Aktiv</span>`
+        ? `<span class="badge doing">Aktiv ${typ}</span>`
         : `<button type="button" class="outline ollama-pick" data-name="${name}"
                    ${ollamaBusy ? `disabled aria-busy="true"` : ""}>Använd</button>`;
       const ta_bort = aktiv
@@ -82,6 +83,7 @@ function renderEndpoints(endpoints) {
       return `<article${aktiv ? ' class="ollama-active"' : ""}>
         <div class="card-head">
           <h3>${name}</h3>
+          <span class="badge typ">${typ}</span>
           ${ep.stopgap ? `<span class="badge drift">Tillfällig</span>` : ""}
           ${ollamaBadge(ep)}
         </div>
@@ -127,7 +129,7 @@ OLLAMA_LIST.addEventListener("click", async (event) => {
         method: "POST",
         body: JSON.stringify({ name: pick.dataset.name }),
       });
-      ollamaMelding(`Projekten pratar nu med ${svar.name}.`);
+      ollamaMelding(`Projekten pratar nu med ${svar.name} för ${svar.typ}.`);
     } else if (ta) {
       const agare = prompt("Vem tar anspråket?", "portal-anvandare");
       if (agare === null) {
@@ -169,6 +171,7 @@ document.getElementById("ollama-form").addEventListener("submit", async (event) 
         name: form.namn.value,
         url: form.url.value,
         description: form.beskrivning.value,
+        typ: form.typ.value,
       }),
     });
     form.reset();

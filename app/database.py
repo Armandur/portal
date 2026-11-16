@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS ollama_endpoints (
     description TEXT,
     is_active INTEGER NOT NULL DEFAULT 0,
     stopgap INTEGER NOT NULL DEFAULT 0,
+    typ TEXT NOT NULL DEFAULT 'ollama',
     claimed_by TEXT,
     claimed_until TEXT,
     claim_note TEXT,
@@ -126,6 +127,8 @@ def init_db() -> None:
         _ensure_column(conn, "ollama_endpoints", "claimed_by", "TEXT")
         _ensure_column(conn, "ollama_endpoints", "claimed_until", "TEXT")
         _ensure_column(conn, "ollama_endpoints", "claim_note", "TEXT")
+        # Tjänsttyp i växlaren. Raderna från före typen är alla ollama.
+        _ensure_column(conn, "ollama_endpoints", "typ", "TEXT NOT NULL DEFAULT 'ollama'")
         conn.commit()
     finally:
         conn.close()

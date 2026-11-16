@@ -1,8 +1,12 @@
-"""Ollama-endpoints: vilken LLM-server projekten ska prata med.
+"""Växlaren: vilken modellserver projekten ska prata med, per tjänsttyp.
 
 Portalen äger valet. Klienter frågar `GET /api/ollama/active` och får en
 bas-URL tillbaka, så en flytt mellan TERVO2 och en annan maskin inte kräver
 att varje projekt redigeras.
+
+Varje endpoint har en tjänsttyp (`TYPER`), och varje typ har sin egen aktiva
+rad. Den gamla vägen svarar bara med ollama, eftersom varje klient där bygger
+`{url}/api/chat` på svaret och skulle gå sönder av en whisper-adress.
 
 Läsvägen är en ren databasuppslagning utan nätverksanrop. Varje LLM-anrop i
 varje projekt passerar den, så den får inte betala för en hälsokoll.
@@ -25,6 +29,8 @@ _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 _SEED = ("tervo2", "http://192.168.1.2:11434", "Unraid-servern, RTX 2080 Ti")
 
 PROBE_TIMEOUT = 2.0
+
+TYPER = ("ollama", "whisper")
 
 
 class OllamaError(ValueError):
@@ -77,6 +83,7 @@ def _row(row: sqlite3.Row) -> dict:
         "description": row["description"],
         "is_active": bool(row["is_active"]),
         "stopgap": bool(row["stopgap"]),
+        "typ": row["typ"],
         "ansprak": _ansprak(row),
     }
 
@@ -105,10 +112,19 @@ def validate_name(name: str) -> str:
     return name
 
 
+def validate_typ(typ: str) -> str:
+    typ = (typ or "").strip().lower()
+    if typ not in TYPER:
+        raise OllamaError(f"Okänd tjänsttyp. Välj en av: {', '.join(TYPER)}.")
+    return typ
+
+
 def ensure_seed() -> None:
-    """Skapar default-endpointen om tabellen är tom. Idempotent."""
+    """Skapar default-endpointen om ingen ollama-rad finns. Idempotent."""
     with get_conn() as conn:
-        if conn.execute("SELECT 1 FROM ollama_endpoints LIMIT 1").fetchone():
+        if conn.execute(
+            "SELECT 1 FROM ollama_endpoints WHERE typ = 'ollama' LIMIT 1"
+        ).fetchone():
             return
         name, url, desc = _SEED
         now = _now()
@@ -123,59 +139,93 @@ def ensure_seed() -> None:
 def list_endpoints() -> list[dict]:
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT * FROM ollama_endpoints ORDER BY is_active DESC, name"
+            "SELECT * FROM ollama_endpoints ORDER BY typ, is_active DESC, name"
         ).fetchall()
     return [_row(r) for r in rows]
 
 
-def get_active() -> dict | None:
+def get_active(typ: str = "ollama") -> dict | None:
+    """Aktiv endpoint för en tjänsttyp. Ren databasläsning, inget nätverk."""
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT * FROM ollama_endpoints WHERE is_active = 1 LIMIT 1"
+            "SELECT * FROM ollama_endpoints WHERE is_active = 1 AND typ = ?"
+            " ORDER BY name LIMIT 1",
+            (typ,),
         ).fetchone()
     return _row(row) if row else None
 
 
 def set_active(name: str) -> dict | None:
-    """Gör en endpoint aktiv. Returnerar None om namnet inte finns.
+    """Gör en endpoint aktiv inom sin typ. Returnerar None om namnet saknas.
 
     Samma transaktion nollställer den gamla och sätter den nya. Ett avbrott
-    kan därför aldrig lämna registret utan aktiv endpoint.
+    kan därför aldrig lämna typen utan aktiv endpoint. Andra typer rörs inte,
+    så ett byte av whisper-server flyttar inte ollama-trafiken.
     """
     name = validate_name(name)
     with get_conn() as conn:
-        if not conn.execute(
-            "SELECT 1 FROM ollama_endpoints WHERE name = ?", (name,)
-        ).fetchone():
+        row = conn.execute(
+            "SELECT typ FROM ollama_endpoints WHERE name = ?", (name,)
+        ).fetchone()
+        if row is None:
             return None
-        conn.execute("UPDATE ollama_endpoints SET is_active = 0 WHERE is_active = 1")
+        conn.execute(
+            "UPDATE ollama_endpoints SET is_active = 0 WHERE is_active = 1 AND typ = ?",
+            (row["typ"],),
+        )
         conn.execute(
             "UPDATE ollama_endpoints SET is_active = 1, updated_at = ? WHERE name = ?",
             (_now(), name),
         )
-    return get_active()
+    return get_active(row["typ"])
 
 
 def add_endpoint(
-    name: str, url: str, description: str | None = None, stopgap: bool = False
+    name: str,
+    url: str,
+    description: str | None = None,
+    stopgap: bool = False,
+    typ: str | None = None,
 ) -> dict:
+    """Lägger till eller uppdaterar en endpoint.
+
+    Utelämnad typ betyder ollama för en ny rad och oförändrad typ för en
+    befintlig. Den första raden av en typ blir aktiv, så varje typ som finns
+    också har ett svar.
+    """
     name = validate_name(name)
     url = normalize_url(url)
+    typ = validate_typ(typ) if typ is not None else None
     now = _now()
     desc = (description or "").strip() or None
     with get_conn() as conn:
-        try:
+        befintlig = conn.execute(
+            "SELECT typ, is_active FROM ollama_endpoints WHERE name = ?", (name,)
+        ).fetchone()
+        if befintlig is None:
+            typ = typ or "ollama"
             conn.execute(
-                "INSERT INTO ollama_endpoints"
-                " (name, url, description, is_active, stopgap, created_at, updated_at)"
-                " VALUES (?, ?, ?, 0, ?, ?, ?)",
-                (name, url, desc, int(stopgap), now, now),
+                "INSERT INTO ollama_endpoints (name, url, description, is_active,"
+                " stopgap, typ, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?, ?, ?)",
+                (name, url, desc, int(stopgap), typ, now, now),
             )
-        except sqlite3.IntegrityError:
+        else:
+            if typ and typ != befintlig["typ"] and befintlig["is_active"]:
+                raise OllamaError(
+                    f"{name} är aktiv för {befintlig['typ']} och kan inte byta typ - "
+                    "växla till en annan först."
+                )
+            typ = typ or befintlig["typ"]
             conn.execute(
                 "UPDATE ollama_endpoints SET url = ?, description = ?, stopgap = ?,"
-                " updated_at = ? WHERE name = ?",
-                (url, desc, int(stopgap), now, name),
+                " typ = ?, updated_at = ? WHERE name = ?",
+                (url, desc, int(stopgap), typ, now, name),
+            )
+        if not conn.execute(
+            "SELECT 1 FROM ollama_endpoints WHERE is_active = 1 AND typ = ?", (typ,)
+        ).fetchone():
+            conn.execute(
+                "UPDATE ollama_endpoints SET is_active = 1 WHERE name = ?", (name,)
             )
     with get_conn() as conn:
         row = conn.execute(
@@ -185,7 +235,7 @@ def add_endpoint(
 
 
 def delete_endpoint(name: str) -> bool:
-    """Tar bort en endpoint. Den aktiva går inte att ta bort."""
+    """Tar bort en endpoint. Den aktiva i sin typ går inte att ta bort."""
     name = validate_name(name)
     with get_conn() as conn:
         row = conn.execute(

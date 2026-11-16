@@ -235,6 +235,21 @@ kvar. Ligger mindre än halva modellen på GPU:n märks det i färgen. Står det
 Växlingen är manuell. Portalen byter inte endpoint av sig själv när den
 aktiva maskinen är nedsläckt.
 
+#### Tjänsttyper
+
+Varje endpoint har en tjänsttyp, `ollama` eller `whisper`. Varje typ har sin
+egen aktiva rad, och en växling sker inom typen. `GET /api/ollama/active`
+svarar bara med ollama, så en whisper-server bryter aldrig ollama-klienterna.
+Andra typer läses med samma svarsform:
+
+```python
+BAS = requests.get("http://ubuntu-ai:8890/api/ollama/active/whisper").json()["url"]
+```
+
+En ny endpoint blir ollama om `typ` saknas. Den första endpointen av en typ
+blir aktiv direkt. En aktiv endpoint kan inte byta typ. Kortet sonderar bara
+ollama-raderna, eftersom sonden frågar efter ollamas egna vägar.
+
 #### Anspråk på en maskin
 
 En lång körning som inte vill bli avbruten tar ett anspråk, ungefär som
@@ -270,14 +285,15 @@ Interaktiv API-dokumentation: http://ubuntu-ai:8890/api/docs
 | POST | /api/services/{name}/stop | Stoppa portalinstallerad systemd-tjänst |
 | GET | /api/ports | Lyssnande portar + registrerade tjänster |
 | POST | /api/ports/reserve | Reservera ledig port, svarar {"port": N} |
-| GET | /api/ollama/active | Aktiv LLM-endpoint: {name, url}. Ingen nätverkstrafik |
+| GET | /api/ollama/active | Aktiv ollama-endpoint: {name, url}. Ingen nätverkstrafik |
+| GET | /api/ollama/active/{typ} | Aktiv endpoint för en tjänsttyp (`ollama`, `whisper`). 404 vid okänd typ, 503 om ingen är aktiv |
 | GET | /api/ollama/endpoints | Alla endpoints. `?probe=1` ger liveness, modellista, vad som är laddat (GPU-andel, kontext, tid kvar) och ollama-version |
-| POST | /api/ollama/endpoints | Lägg till eller uppdatera endpoint (`stopgap: true` märker den som tillfällig) |
+| POST | /api/ollama/endpoints | Lägg till eller uppdatera endpoint (`typ`: ollama eller whisper, `stopgap: true` märker den som tillfällig) |
 | GET | /api/ollama/endpoints/{name}/claim | Är någon igång på maskinen? Ren DB-läsning |
 | POST | /api/ollama/endpoints/{name}/claim | Ta rådgivande anspråk (`agare`, `minuter`, `notis`). 409 om någon annan hunnit före |
 | DELETE | /api/ollama/endpoints/{name}/claim | Släpp anspråket. `?agare=` släpper bara det egna |
-| POST | /api/ollama/active | Växla aktiv endpoint |
-| DELETE | /api/ollama/endpoints/{name} | Ta bort endpoint (inte den aktiva) |
+| POST | /api/ollama/active | Växla aktiv endpoint inom dess typ |
+| DELETE | /api/ollama/endpoints/{name} | Ta bort endpoint (inte den aktiva i sin typ) |
 | GET | /api/todos | Öppna todos per backlog-projekt |
 | GET | /api/shares | Aktiva delningar |
 | POST | /api/shares | Skapa delning (fil base64-kodad i JSON) |

@@ -30,12 +30,13 @@
 
     <section id="ollama">
       <div class="section-head">
-        <h2>Ollama-endpoint</h2>
-        <small class="muted">Vilken LLM-server projekten pratar med</small>
+        <h2>Modellservrar</h2>
+        <small class="muted">Vilken server projekten pratar med, per tjänsttyp</small>
       </div>
       <p class="muted">
-        Klienter läser <code>GET /api/ollama/active</code> och får
-        <code>{"name", "url"}</code> tillbaka. Växla här, så följer alla med.
+        Ollama-klienter läser <code>GET /api/ollama/active</code> och får
+        <code>{"name", "url"}</code> tillbaka. Andra typer läses på
+        <code>GET /api/ollama/active/whisper</code>. Växla här, så följer alla med.
       </p>
       <p><a href="/modelljobb">Pågående modelljobb</a> <span class="muted">- förlopp, sluttid och previews</span></p>
       <div id="ollama-endpoints" class="cards">
@@ -54,6 +55,12 @@
           </label>
           <label>Beskrivning
             <input name="beskrivning" placeholder="Stationära datorn, RTX 3080 Ti">
+          </label>
+          <label>Tjänsttyp
+            <select name="typ">
+              <option value="ollama" selected>ollama</option>
+              <option value="whisper">whisper</option>
+            </select>
           </label>
           <button type="submit">Lägg till</button>
         </form>

@@ -1,8 +1,10 @@
 """JSON-API för ollama-växlaren.
 
 Kontraktet klienterna lutar sig mot är `GET /api/ollama/active`, som svarar
-`{"name": ..., "url": ...}`. Den vägen rör aldrig nätverket. Hälsokollen
-ligger på `/api/ollama/endpoints?probe=1`, som bara portalens eget kort anropar.
+`{"name": ..., "url": ...}` för den aktiva ollama-servern. Andra tjänsttyper
+läses på `GET /api/ollama/active/{typ}` med samma svarsform. Ingen av vägarna
+rör nätverket. Hälsokollen ligger på `/api/ollama/endpoints?probe=1`, som bara
+portalens eget kort anropar.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +22,8 @@ class EndpointIn(BaseModel):
     url: str
     description: str | None = None
     stopgap: bool = False
+    # Utelämnad: ollama för en ny rad, oförändrad för en befintlig
+    typ: str | None = None
 
 
 class AnsprakIn(BaseModel):
@@ -32,26 +36,48 @@ class ActiveIn(BaseModel):
     name: str
 
 
+def _aktiv(typ: str) -> dict:
+    current = ollama.get_active(typ)
+    if current is None:
+        raise HTTPException(503, f"Ingen {typ}-endpoint är aktiv i portalen.")
+    return {"name": current["name"], "url": current["url"]}
+
+
 @router.get("/active")
 def active_endpoint():
-    """Den endpoint projekten ska prata med just nu."""
-    current = ollama.get_active()
-    if current is None:
-        raise HTTPException(503, "Ingen ollama-endpoint är aktiv i portalen.")
-    return {"name": current["name"], "url": current["url"]}
+    """Den ollama-server projekten ska prata med just nu."""
+    return _aktiv("ollama")
+
+
+@router.get("/active/{typ}")
+def active_endpoint_for_typ(typ: str):
+    """Aktiv endpoint för en tjänsttyp, till exempel whisper."""
+    try:
+        typ = ollama.validate_typ(typ)
+    except ollama.OllamaError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return _aktiv(typ)
 
 
 @router.get("/endpoints")
 def list_endpoints(probe: int = 0):
-    """Alla registrerade endpoints. `probe=1` frågar var och en om den lever."""
+    """Alla registrerade endpoints. `probe=1` frågar ollama-raderna om de lever.
+
+    Sonden frågar efter ollamas egna vägar (`/api/tags`), så andra typer
+    sonderas inte. De skulle annars alltid se nedsläckta ut.
+    """
     endpoints = ollama.list_endpoints()
     if not probe:
         return endpoints
+    sonderas = [e for e in endpoints if e["typ"] == "ollama"]
     # Parallellt med flit: en nedsläckt maskin ska inte lägga sin timeout
     # ovanpå de andras väntan.
-    with ThreadPoolExecutor(max_workers=max(1, len(endpoints))) as pool:
-        results = list(pool.map(lambda e: ollama.probe(e["url"]), endpoints))
-    return [{**e, **r} for e, r in zip(endpoints, results)]
+    with ThreadPoolExecutor(max_workers=max(1, len(sonderas))) as pool:
+        results = dict(zip(
+            (e["name"] for e in sonderas),
+            pool.map(lambda e: ollama.probe(e["url"]), sonderas),
+        ))
+    return [{**e, **results.get(e["name"], {})} for e in endpoints]
 
 
 @router.post("/active")
@@ -69,7 +95,8 @@ def set_active_endpoint(payload: ActiveIn):
 def add_endpoint(payload: EndpointIn):
     try:
         return ollama.add_endpoint(
-            payload.name, payload.url, payload.description, payload.stopgap
+            payload.name, payload.url, payload.description, payload.stopgap,
+            payload.typ,
         )
     except ollama.OllamaError as exc:
         raise HTTPException(400, str(exc)) from exc

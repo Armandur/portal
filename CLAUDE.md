@@ -28,9 +28,12 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   (`_ensure_column`), CRUD för services, reservations, shares
   (delningar; äger både rad och fil i `data/shares/<uid>/`) och themes
   (namngivna teman från tema-buildern; bara rad, ingen fil).
-- `app/ollama.py` - ollama-växlaren: vilken LLM-server projekten pratar med.
-  CRUD mot `ollama_endpoints`, seedning av tervo2, och `probe()` som frågar
-  en endpoint om den lever. Läsvägen (`get_active`) rör aldrig nätverket -
+- `app/ollama.py` - växlaren: vilken modellserver projekten pratar med.
+  Varje endpoint har en tjänsttyp (`ollama`, `whisper`) och varje typ har
+  en egen aktiv rad. `GET /api/ollama/active` svarar bara med ollama, andra
+  typer läses på `/api/ollama/active/{typ}`. CRUD mot `ollama_endpoints`,
+  seedning av tervo2, och `probe()` som frågar en ollama-endpoint om den
+  lever (andra typer sonderas inte). Läsvägen (`get_active`) rör aldrig nätverket -
   varje LLM-anrop i varje projekt passerar den. Här ligger också de
   rådgivande anspråken (`gor_ansprak`/`las_ansprak`/`slapp_ansprak`), med
   samma hållning som `arbetar`: de spärrar inget, de visar vem som kör och

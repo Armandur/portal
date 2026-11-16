@@ -269,6 +269,7 @@ th.sorted { color: var(--pico-primary); }
 
 /* Ollama-växlaren */
 .ollama-active { border-color: var(--docs); }
+.badge.typ { color: var(--pico-muted-color); border: 1px solid var(--pico-muted-border-color); }
 .ollama-fel { color: var(--down); }
 .ollama-form { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
 .ollama-form button { width: fit-content; }
