@@ -94,6 +94,9 @@ def find_free_port(
     listening = set(scan_listening_ports())
     conn = get_conn()
     try:
+        # Skrivlåset före läsningen: utan det väljer två samtidiga anrop samma
+        # port, och den andra INSERT krockar med PRIMARY KEY (friction 2857).
+        conn.execute("BEGIN IMMEDIATE")
         _clean_reservations(conn)
         registered = {
             row["port"] for row in conn.execute("SELECT port FROM services")
