@@ -63,6 +63,31 @@ def systemd_unit_state(unit: str) -> str:
     return systemd_unit_states([unit]).get(unit, "unknown")
 
 
+def systemd_active_cgroup(unit: str | None) -> str | None:
+    if not valid_systemd_unit(unit):
+        return None
+    try:
+        result = subprocess.run(
+            [
+                "systemctl", "--user", "show", "--all",
+                "--property=LoadState,ActiveState,ControlGroup", "--", unit,
+            ],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        logger.exception("Kunde inte läsa systemd-cgroup för %s", unit)
+        return None
+    if result.returncode != 0:
+        return None
+    properties = dict(
+        line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+    )
+    if properties.get("LoadState") != "loaded" or properties.get("ActiveState") != "active":
+        return None
+    cgroup = properties.get("ControlGroup", "").rstrip("/")
+    return cgroup if cgroup.startswith("/") else None
+
+
 def control_systemd(action: str, unit: str) -> None:
     if action not in {"start", "stop"}:
         raise ValueError(f"Otillåten systemd-åtgärd: {action}")

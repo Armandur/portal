@@ -4,11 +4,13 @@ import os
 import re
 import subprocess
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from app.config import PORT_RANGE_END, PORT_RANGE_START, RESERVATION_TTL_MINUTES
 from app.database import (
     delete_dead_ephemeral_candidate, get_conn, list_services, now_iso,
 )
+from app.supervisor import systemd_active_cgroup
 
 _PROC_RE = re.compile(r'\("([^"]+)",pid=(\d+)')
 
@@ -48,7 +50,10 @@ def scan_listening_ports() -> dict[int, dict]:
             continue
         port = int(port_str)
         entry = result.setdefault(port, {"port": port, "pids": [], "processes": []})
-        for proc, pid in _PROC_RE.findall(line):
+        processes = _PROC_RE.findall(line)
+        if not processes:
+            entry["has_unidentified_listener"] = True
+        for proc, pid in processes:
             pid = int(pid)
             if pid not in entry["pids"]:
                 entry["pids"].append(pid)
@@ -158,6 +163,26 @@ def clean_dead_ephemeral_services(
     return removed
 
 
+def _listener_in_cgroup(pid: int, cgroup: str) -> bool:
+    try:
+        membership = Path(f"/proc/{pid}/cgroup").read_text().splitlines()
+    except (OSError, UnicodeError):
+        return False
+    for line in membership:
+        if line.startswith("0::"):
+            path = line.removeprefix("0::")
+            return path == cgroup or path.startswith(cgroup + "/")
+    return False
+
+
+def _systemd_owns_port(unit: str | None, entry: dict) -> bool:
+    pids = entry.get("pids")
+    if not pids or entry.get("has_unidentified_listener"):
+        return False
+    cgroup = systemd_active_cgroup(unit)
+    return cgroup is not None and all(_listener_in_cgroup(pid, cgroup) for pid in pids)
+
+
 def service_status(
     service: dict,
     listening: dict[int, dict],
@@ -165,16 +190,22 @@ def service_status(
 ) -> str:
     """Kombinerar supervisor-, port- och PID-status.
 
-    'docs' om en efemär post saknar port,
-    'up' om porten lyssnar och PID okänd eller matchar,
-    'conflict' om porten lyssnar med annan känd PID än den registrerade,
-    'down' om inget lyssnar på porten."""
+    En systemd-post med port och utan PID kräver verifierat portägarskap.
+    """
     port = service.get("port")
     entry = listening.get(port) if port is not None else None
     if service.get("kind") == "systemd":
         state = supervisor_status or "unknown"
         if state == "active":
-            return "up" if port is None or entry is not None else "drift"
+            if port is None:
+                return "up"
+            if entry is None:
+                return "drift"
+            if service.get("pid") is None and not _systemd_owns_port(
+                service.get("unit"), entry
+            ):
+                return "drift"
+            return "up"
         if state == "activating":
             return "starting"
         if state == "deactivating":

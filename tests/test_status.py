@@ -3,9 +3,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app import supervisor
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app import ports, supervisor
 from app.ports import service_status
 from app.routes import api
+
+_CGROUP = "/user.slice/app.slice/managed.service"
 
 
 class ServiceStatusTest(unittest.TestCase):
@@ -22,13 +27,89 @@ class ServiceStatusTest(unittest.TestCase):
     def test_systemd_status_matrix(self):
         listening = {62051: {"port": 62051, "pids": [123], "processes": ["python"]}}
         service = self._systemd()
-        self.assertEqual(service_status(service, listening, "active"), "up")
+        with (
+            patch.object(ports, "systemd_active_cgroup", return_value=_CGROUP),
+            patch.object(ports.Path, "read_text", return_value=f"0::{_CGROUP}\n"),
+        ):
+            self.assertEqual(service_status(service, listening, "active"), "up")
         self.assertEqual(service_status(service, {}, "inactive"), "down")
         self.assertEqual(service_status(service, listening, "inactive"), "drift")
         self.assertEqual(service_status(service, {}, "active"), "drift")
         self.assertEqual(service_status(service, {}, "activating"), "starting")
         self.assertEqual(service_status(service, {}, "deactivating"), "stopping")
         self.assertEqual(service_status(service, listening, "unknown"), "unknown")
+
+    def test_pidless_systemd_requires_every_listener_in_its_cgroup(self):
+        for memberships, expected in [
+            ([f"0::{_CGROUP}/worker\n"], "up"),
+            ([f"0::{_CGROUP}-other\n"], "drift"),
+            ([f"0::{_CGROUP}\n", "0::/other.service\n"], "drift"),
+            ([FileNotFoundError()], "drift"),
+            ([PermissionError()], "drift"),
+            (["1:name=systemd:/other.service\n"], "drift"),
+            ([], "drift"),
+        ]:
+            with (
+                self.subTest(memberships=memberships),
+                patch.object(ports, "systemd_active_cgroup", return_value=_CGROUP),
+                patch.object(ports.Path, "read_text", side_effect=memberships),
+            ):
+                listening = {62051: {"pids": list(range(123, 123 + len(memberships)))}}
+                self.assertEqual(
+                    service_status(self._systemd(), listening, "active"), expected
+                )
+
+    def test_unit_disappearing_after_active_status_does_not_give_up(self):
+        listening = {62051: {"pids": [123]}}
+        with (
+            patch.object(ports, "systemd_active_cgroup", return_value=None),
+            patch.object(ports.Path, "read_text") as read_membership,
+        ):
+            self.assertEqual(service_status(self._systemd(), listening, "active"), "drift")
+        read_membership.assert_not_called()
+
+    def test_systemd_with_fixed_pid_retains_existing_status_contract(self):
+        service = {**self._systemd(), "pid": 123}
+        listening = {62051: {"pids": [456]}}
+        with patch.object(ports, "systemd_active_cgroup") as cgroup:
+            self.assertEqual(service_status(service, listening, "active"), "up")
+        cgroup.assert_not_called()
+
+    def test_mixed_identified_and_unidentified_sockets_do_not_establish_ownership(self):
+        completed = SimpleNamespace(
+            returncode=0,
+            stdout=(
+                'LISTEN 0 5 127.0.0.1:62051 0.0.0.0:* users:(("python",pid=123,fd=3))\n'
+                "LISTEN 0 5 [::1]:62051 [::]:*\n"
+            ),
+        )
+        with (
+            patch.object(ports.subprocess, "run", return_value=completed),
+            patch.object(ports, "systemd_active_cgroup") as cgroup,
+        ):
+            listening = ports.scan_listening_ports()
+            self.assertEqual(listening[62051]["pids"], [123])
+            self.assertEqual(service_status(self._systemd(), listening, "active"), "drift")
+        cgroup.assert_not_called()
+
+    def test_foreign_listener_status_in_get_list_and_ports_routes(self):
+        app = FastAPI()
+        app.include_router(api.router)
+        client = TestClient(app)
+        service = self._systemd()
+        listening = {62051: {"pids": [123], "processes": ["python"]}}
+        with (
+            patch.object(api.db, "get_service", return_value=service),
+            patch.object(api.db, "list_services", return_value=[service]),
+            patch.object(api, "clean_dead_ephemeral_services"),
+            patch.object(api, "scan_listening_ports", return_value=listening),
+            patch.object(api, "systemd_unit_states", return_value={"managed.service": "active"}),
+            patch.object(ports, "systemd_active_cgroup", return_value=_CGROUP),
+            patch.object(ports.Path, "read_text", return_value="0::/other.service\n"),
+        ):
+            self.assertEqual(client.get("/api/services/managed").json()["status"], "drift")
+            self.assertEqual(client.get("/api/services").json()[0]["status"], "drift")
+            self.assertEqual(client.get("/api/ports").json()["services"][0]["status"], "drift")
 
     def test_portless_systemd_follows_supervisor(self):
         service = self._systemd(port=None)
@@ -100,6 +181,27 @@ class SystemdBatchStatusTest(unittest.TestCase):
         ):
             states = supervisor.systemd_unit_states(["a.service", "b.service"])
         self.assertEqual(states, {"a.service": "unknown", "b.service": "unknown"})
+
+
+class SystemdCgroupTest(unittest.TestCase):
+    def test_cgroup_requires_a_current_loaded_active_unit(self):
+        for load, state, cgroup, returncode, expected in [
+            ("loaded", "active", _CGROUP, 0, _CGROUP),
+            ("loaded", "inactive", _CGROUP, 0, None),
+            ("not-found", "inactive", "", 0, None),
+            ("loaded", "active", "", 0, None),
+            ("loaded", "active", "/", 0, None),
+            ("loaded", "active", _CGROUP, 1, None),
+        ]:
+            completed = SimpleNamespace(
+                returncode=returncode,
+                stdout=f"LoadState={load}\nActiveState={state}\nControlGroup={cgroup}\n",
+            )
+            with (
+                self.subTest(load=load, state=state, cgroup=cgroup, returncode=returncode),
+                patch.object(supervisor.subprocess, "run", return_value=completed),
+            ):
+                self.assertEqual(supervisor.systemd_active_cgroup("managed.service"), expected)
 
 
 if __name__ == "__main__":
