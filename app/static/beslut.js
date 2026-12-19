@@ -6,6 +6,11 @@ const SLUG = document.querySelector("main").dataset.slug;
 const API = `/api/beslut/${encodeURIComponent(SLUG)}`;
 const JA_NEJ = [["ja", "Ja, enligt förslaget"], ["nej", "Nej"], ["vet-ej", "Vet inte än"]];
 const $ = (s) => document.querySelector(s);
+const bildvisare = $("#bildvisare");
+
+bildvisare.addEventListener("click", (event) => {
+  if (event.target === bildvisare) bildvisare.close();
+});
 
 let vy = null;
 let osparat = 0;
@@ -81,11 +86,10 @@ function tumnagel(post, text) {
   bild.alt = alt;
   knapp.append(bild);
   knapp.addEventListener("click", () => {
-    const dialog = $("#bildvisare");
-    const stor = dialog.querySelector("img");
+    const stor = bildvisare.querySelector("img");
     stor.src = post.bild;
     stor.alt = alt;
-    dialog.showModal();
+    bildvisare.showModal();
   });
   return knapp;
 }
@@ -323,7 +327,7 @@ function visaNya(forra) {
 }
 
 async function hamtaIgen() {
-  if (vy && osparat === 0 && document.activeElement?.tagName !== "TEXTAREA" && !$("#bildvisare").open) {
+  if (vy && osparat === 0 && document.activeElement?.tagName !== "TEXTAREA" && !bildvisare.open) {
     try {
       const nytt = await apiFetch(API);
       if (JSON.stringify(nytt) !== JSON.stringify(vy)) {
