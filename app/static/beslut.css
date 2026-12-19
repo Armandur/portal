@@ -46,7 +46,7 @@ header.container hgroup p { font-size: .9rem; margin-bottom: 0; }
 /* --text tas på .val, där --pico-color är kortets textfärg. Pico sätter om
    --pico-color på knappen själv, och då blir ovalda knappar vit text på vitt. */
 .val { --text: var(--pico-color); display: flex; flex-wrap: wrap; gap: .4rem; margin: .7rem 0 .5rem; }
-.val button { margin: 0; min-height: 44px; padding: .4rem .9rem; font-size: .92rem; flex: 0 1 auto;
+.val button[data-val] { margin: 0; min-height: 44px; padding: .4rem .9rem; font-size: .92rem; flex: 0 1 auto;
   background: transparent; color: var(--text); border-color: var(--pico-muted-border-color); width: auto; }
 .val button[data-val="ja"] { --knapp: var(--val-ja); }
 .val button[data-val="nej"] { --knapp: var(--val-nej); }
@@ -56,10 +56,20 @@ header.container hgroup p { font-size: .9rem; margin-bottom: 0; }
 .val button[data-val="vet-ej"][aria-pressed="true"] { color: #000; }
 
 .val.flerval { flex-direction: column; align-items: stretch; }
-.val.flerval button { text-align: left; display: block; width: 100%; }
-.val.flerval button small { display: block; color: inherit; opacity: .8; font-size: .82rem; margin-top: .15rem; white-space: pre-wrap; }
+.val.flerval button[data-val] { text-align: left; width: 100%; overflow-wrap: anywhere; }
+.val.flerval button[data-val] small { display: block; color: inherit; opacity: .8; font-size: .82rem; margin-top: .15rem; white-space: pre-wrap; }
 .rek { display: inline-block; font-size: .72rem; font-weight: 600; padding: 0 .4rem; margin-left: .4rem;
   border-radius: .25rem; border: 1px solid currentColor; vertical-align: middle; }
+
+.alternativ-med-bild { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem; }
+.tumnagel { display: block; width: auto; margin: 0; padding: .2rem; background: transparent;
+  border-color: var(--pico-muted-border-color); cursor: zoom-in; }
+.tumnagel:hover { background: transparent; border-color: var(--pico-primary); }
+.tumnagel img { display: block; width: 5rem; height: 3.75rem; object-fit: contain; }
+#bildvisare article { width: min(94vw, 68rem); max-width: none; margin: 0; }
+#bildvisare header { display: flex; justify-content: flex-end; margin-bottom: .6rem; }
+#bildvisare button { width: auto; min-height: 44px; margin: 0; }
+#bildvisare img { display: block; max-width: 100%; max-height: 72dvh; margin-inline: auto; object-fit: contain; }
 
 textarea { min-height: 4.5rem; margin-bottom: .2rem; }
 .status { font-size: .8rem; color: var(--pico-muted-color); min-height: 1.2em; }

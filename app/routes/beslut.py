@@ -8,10 +8,10 @@ skickar svar till `.../svar` och `.../kommentar`. Agenten svarar via
 
 import sqlite3
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app import beslut
+from app import beslut, beslutsbilder
 
 router = APIRouter(prefix="/api/beslut")
 
@@ -34,6 +34,8 @@ class Alternativ(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     foljd: str | None = Field(None, max_length=4000)
     rekommenderat: bool = False
+    bild: object = None
+    bildtext: str | None = Field(None, max_length=1000)
 
     _id = field_validator("id", mode="before")(_som_text)
 
@@ -44,6 +46,8 @@ class Kort(BaseModel):
     forslag: str | None = Field(None, max_length=4000)
     foljd: str | None = Field(None, max_length=4000)
     alternativ: list[Alternativ] | None = None
+    bild: object = None
+    bildtext: str | None = Field(None, max_length=4000)
 
     _id = field_validator("id", mode="before")(_som_text)
 
@@ -80,10 +84,15 @@ class Definition(BaseModel):
             raise ValueError("Två kort har samma id.")
         return self
 
-    def som_dict(self) -> dict:
+    def med_bilder(self, slug: str) -> tuple[dict, dict]:
         # exclude_none ger samma JSON varje gång, så ett oförändrat kort
         # känns igen vid uppdatering och behåller sin tid.
-        return self.model_dump(exclude_none=True)
+        definition = self.model_dump(exclude_none=True)
+        try:
+            bilder = beslutsbilder.forbered(slug, definition["beslut"])
+        except beslutsbilder.OgiltigBild as fel:
+            raise HTTPException(422, str(fel)) from fel
+        return definition, bilder
 
 
 class VyIn(BaseModel):
@@ -135,8 +144,9 @@ def lista_vyer():
 
 @router.post("")
 def skapa_vy(payload: VyIn):
+    definition, bilder = payload.definition.med_bilder(payload.slug)
     try:
-        beslut.skapa(payload.slug, payload.definition.som_dict(), payload.task_ref, payload.project)
+        beslut.skapa(payload.slug, definition, payload.task_ref, payload.project, bilder=bilder)
     except sqlite3.IntegrityError:
         raise HTTPException(409, f"Det finns redan en beslutsvy som heter '{payload.slug}'.")
     return beslut.hamta(payload.slug)
@@ -150,11 +160,24 @@ def hamta_vy(slug: str):
     return vy
 
 
+@router.get("/{slug}/bilder/{bild_id}")
+def hamta_bild(slug: str, bild_id: str):
+    bild = beslutsbilder.hamta(slug, bild_id)
+    if bild is None:
+        raise HTTPException(404, "Bilden finns inte i beslutsvyn.")
+    mediatyp, data = bild
+    return Response(data, media_type=mediatyp, headers={
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+        "Cache-Control": "no-store",
+    })
+
+
 @router.patch("/{slug}")
 def uppdatera_vy(slug: str, payload: VyPatch):
     meta = {f: getattr(payload, f) for f in ("task_ref", "project") if f in payload.model_fields_set}
-    definition = payload.definition.som_dict() if payload.definition else None
-    if not beslut.uppdatera(slug, definition, **meta):
+    definition, bilder = payload.definition.med_bilder(slug) if payload.definition else (None, None)
+    if not beslut.uppdatera(slug, definition, bilder=bilder, **meta):
         raise _saknas(slug)
     return beslut.hamta(slug)
 

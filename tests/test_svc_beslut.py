@@ -1,7 +1,10 @@
 import argparse
+import base64
 import contextlib
 import importlib.util
 import io
+import json
+import tempfile
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -22,6 +25,50 @@ svc = _load_cli()
 
 def _lage(skickad=None, stangd=None):
     return {"skickad_at": skickad, "closed_at": stangd}
+
+
+class BildTest(unittest.TestCase):
+    def setUp(self):
+        katalog = tempfile.TemporaryDirectory()
+        self.addCleanup(katalog.cleanup)
+        self.katalog = Path(katalog.name)
+        self.fil = self.katalog / "vy.beslut.json"
+        self.bild = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
+        (self.katalog / "vy.svg").write_bytes(self.bild)
+        self.args = argparse.Namespace(slug="vy", file=self.fil, task=None, project=None)
+
+    def _skriv_definition(self, bild):
+        self.fil.write_text(json.dumps({"titel": "Vy", "beslut": [{
+            "id": "1", "titel": "Kort", "alternativ": [
+                {"id": "a", "text": "A", "bild": bild, "rekommenderat": True},
+                {"id": "b", "text": "B"},
+            ],
+        }]}), encoding="utf-8")
+
+    def test_create_och_update_skickar_bilden_relativt_definitionen(self):
+        self._skriv_definition("vy.svg")
+        svar = {"slug": "vy", "summary": {"total": 1}, "beslut": [], "url": "/beslut/vy"}
+        with patch.object(svc, "_request", return_value=svar) as request, contextlib.redirect_stdout(io.StringIO()):
+            svc.cmd_beslut_create(self.args)
+            svc.cmd_beslut_update(self.args)
+        self.assertEqual([anrop.args[:2] for anrop in request.call_args_list], [
+            ("POST", "/api/beslut"), ("PATCH", "/api/beslut/vy"),
+        ])
+        for anrop in request.call_args_list:
+            bild = anrop.args[2]["definition"]["beslut"][0]["alternativ"][0]["bild"]
+            self.assertEqual(bild["format"], "svg")
+            self.assertEqual(base64.b64decode(bild["data"]), self.bild)
+
+    def test_ogiltiga_bildfiler_avbryter_fore_http(self):
+        with (self.katalog / "stor.png").open("wb") as fil:
+            fil.truncate(5 * 1024 * 1024 + 1)
+        for fil in ("saknas.png", "vy.txt", "https://example.invalid/vy.svg", "stor.png"):
+            with self.subTest(fil=fil):
+                self._skriv_definition(fil)
+                with patch.object(svc, "_request") as request, self.assertRaises(SystemExit) as fel:
+                    svc.cmd_beslut_update(self.args)
+                self.assertIn("kort 1, alternativ a", str(fel.exception))
+                request.assert_not_called()
 
 
 class VantaTest(unittest.TestCase):
