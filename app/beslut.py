@@ -12,7 +12,7 @@ Definitionen valideras i routen. Här litar modulen på formen.
 import json
 from datetime import datetime, timedelta
 
-from app import testruns
+from app import beslutsbilder, testruns
 from app.config import PORTAL_PORT, SERVICE_HOST
 from app.database import _ensure_column, get_conn
 
@@ -75,7 +75,7 @@ class Stangd(ValueError):
 def init_schema() -> None:
     conn = get_conn()
     try:
-        conn.executescript(_SCHEMA)
+        conn.executescript(_SCHEMA + beslutsbilder.SCHEMA)
         for kolumn in ("skickad_at", "lyssnar_at", "lyssnar_namn"):
             _ensure_column(conn, "beslut_vyer", kolumn, "TEXT")
         conn.commit()
@@ -121,7 +121,8 @@ def _skriv_kort(conn, vy_id: int, kort: list[dict]) -> None:
         )
 
 
-def skapa(slug: str, definition: dict, task_ref: str | None = None, project: str | None = None) -> None:
+def skapa(slug: str, definition: dict, task_ref: str | None = None, project: str | None = None,
+          *, bilder: list[beslutsbilder.Bild] | None = None) -> None:
     """Kastar sqlite3.IntegrityError om slugen redan finns."""
     huvud = {f: definition.get(f) for f in HUVUDFALT}
     conn = get_conn()
@@ -131,12 +132,14 @@ def skapa(slug: str, definition: dict, task_ref: str | None = None, project: str
             (slug, json.dumps(huvud, ensure_ascii=False), task_ref, project, _nu()),
         )
         _skriv_kort(conn, cur.lastrowid, definition["beslut"])
+        beslutsbilder.ersatt(conn, cur.lastrowid, bilder or [])
         conn.commit()
     finally:
         conn.close()
 
 
-def uppdatera(slug: str, definition: dict | None = None, **meta) -> bool:
+def uppdatera(slug: str, definition: dict | None = None,
+              *, bilder: list[beslutsbilder.Bild] | None = None, **meta) -> bool:
     """Byter definition och/eller task_ref/project. Återöppnar alltid vyn.
 
     Svaren rörs inte. Ett kort som försvinner behåller sitt svar i tabellen,
@@ -152,6 +155,7 @@ def uppdatera(slug: str, definition: dict | None = None, **meta) -> bool:
             conn.execute("UPDATE beslut_vyer SET huvud = ? WHERE id = ?",
                          (json.dumps(huvud, ensure_ascii=False), vy_id))
             _skriv_kort(conn, vy_id, definition["beslut"])
+            beslutsbilder.ersatt(conn, vy_id, bilder or [])
         for falt in ("task_ref", "project"):
             if falt in meta:
                 conn.execute(f"UPDATE beslut_vyer SET {falt} = ? WHERE id = ?", (meta[falt] or None, vy_id))
@@ -430,7 +434,7 @@ def ta_bort(slug: str) -> bool:
         vy_id = _vy_id(conn, slug)
         if vy_id is None:
             return False
-        for tabell in ("beslut_svar", "beslut_kort"):
+        for tabell in ("beslut_svar", "beslut_kort", "beslut_bilder"):
             conn.execute(f"DELETE FROM {tabell} WHERE vy_id = ?", (vy_id,))
         conn.execute("DELETE FROM beslut_vyer WHERE id = ?", (vy_id,))
         conn.commit()

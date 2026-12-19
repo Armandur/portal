@@ -242,6 +242,19 @@ och listan `beslut`. Ett ja/nej-kort har `id`, `titel`, `forslag` och
    {"id": "egen", "text": "Dagens egna stil", "foljd": "Går snabbare."}]}
 ```
 
+Sätt `bild` på ett alternativ eller på själva ja/nej-kortet. Ange en lokal
+sökväg, absolut eller relativ till `.beslut.json`. `svc beslut create` och
+`update` kopierar bilden till vyn. Bilderna får vara högst 5 MiB styck och
+20 MiB sammanlagt. Portalen stöder PNG, JPG, WebP och SVG.
+En rasterbild får ha högst 16 miljoner pixlar per bildruta och 64 miljoner
+pixlar i alla bildrutor tillsammans.
+
+Vid uppdatering kan du också återanvända en befintlig bildlänk från samma vy.
+
+Sätt `bildtext` för att beskriva bilden för skärmläsare. Om fältet saknas
+använder sidan förslagets eller alternativets text. Klicka på tumnageln för
+att se bilden i större format.
+
 Svaren följer kortets `id`, inte texten. Det är tvärtom mot testlistorna.
 Skriver agenten om ett kort med `update` står svaret kvar, och sidan visar
 "Kortet ändrat efter ditt svar" tills Rasmus svarar igen. `update` skriver ut
@@ -381,6 +394,7 @@ Interaktiv API-dokumentation: http://ubuntu-ai:8890/api/docs
 | GET | /api/beslut | Alla beslutsvyer |
 | POST | /api/beslut | Skapa beslutsvy ur en definition |
 | GET | /api/beslut/{slug} | En beslutsvy med svar |
+| GET | /api/beslut/{slug}/bilder/{bild_id} | Hämta en bild som hör till vyn |
 | PATCH | /api/beslut/{slug} | Byt definition eller metadata, återöppnar |
 | POST | /api/beslut/{slug}/svar | Rasmus svar på ett kort |
 | POST | /api/beslut/{slug}/kommentar | Rasmus kommentar till hela vyn |

@@ -1,13 +1,17 @@
+import base64
 import copy
 import tempfile
 import unittest
+import zlib
 from datetime import datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
-from app import beslut
+from app import beslut, beslutsbilder
 from app import database as db
 from app import testruns
 from app.main import app
@@ -28,6 +32,22 @@ DEF = {
         },
     ],
 }
+
+
+def _rasterbild(fmt):
+    with BytesIO() as data:
+        Image.new("RGB", (12, 8), "blue").save(data, format=fmt)
+        return data.getvalue()
+
+
+PNG = _rasterbild("PNG")
+JPG = _rasterbild("JPEG")
+WEBP = _rasterbild("WEBP")
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>void 0</script></svg>'
+
+
+def _bild(fmt, data):
+    return {"format": fmt, "data": base64.b64encode(data).decode("ascii")}
 
 
 class _BeslutTest(unittest.TestCase):
@@ -105,6 +125,145 @@ class SkapaTest(_BeslutTest):
     def test_ogiltigt_namn_ger_422(self):
         svar = self.client.post("/api/beslut", json={"slug": "Stora/Bokstäver", "definition": DEF})
         self.assertEqual(svar.status_code, 422)
+
+
+class BildTest(_BeslutTest):
+    def setUp(self):
+        super().setUp()
+        self.definition = copy.deepcopy(DEF)
+        self.forslag, self.flerval = self.definition["beslut"]
+        self.forslag.update(bild=_bild("png", PNG), bildtext="En provbild")
+        self.flerval["alternativ"][0]["bild"] = _bild("svg", SVG)
+
+    def test_skapa_hamta_och_svara_med_bild(self):
+        self.skapa(definition=self.definition)
+        vy = self.client.get("/api/beslut/vy").json()
+        forslag, flerval = vy["beslut"]
+        self.assertEqual(forslag["bildtext"], "En provbild")
+        png = self.client.get(forslag["bild"])
+        self.assertEqual(png.status_code, 200)
+        self.assertEqual(png.headers["content-type"], "image/png")
+        self.assertEqual(png.content, PNG)
+        svg_url = flerval["alternativ"][0]["bild"]
+        svg = self.client.get(svg_url)
+        self.assertEqual(svg.status_code, 200)
+        self.assertEqual(svg.content, SVG)
+        self.assertEqual(svg.headers["content-type"], "image/svg+xml")
+        self.assertEqual(svg.headers["x-content-type-options"], "nosniff")
+        csp = svg.headers["content-security-policy"]
+        self.assertIn("sandbox", csp.split("; "))
+        self.assertIn("default-src 'none'", csp.split("; "))
+        self.skapa(slug="annan")
+        self.assertEqual(self.client.get(svg_url.replace("/vy/", "/annan/")).status_code, 404)
+        svar = self.svara("2", "portal")
+        self.assertEqual(svar.status_code, 200)
+        self.assertEqual(svar.json()["svar"]["val"], "portal")
+        self.assertEqual(svar.json()["alternativ"][0]["bild"], svg_url)
+
+    def test_skapa_avvisar_ogiltiga_bilder(self):
+        for bild in (
+            "https://example.invalid/bild.png", "/tmp/bild.png", _bild("gif", PNG),
+            _bild("png", b"Inte en PNG-bild"), _bild("svg", b"<html/>"),
+            _bild("svg", b'<!DOCTYPE svg>' + SVG), {"format": "png", "data": "!!"},
+            _bild("png", b"0" * (5 * 1024 * 1024 + 1)), _bild("png", b"\x89PNG\r\n\x1a\n"),
+            _bild("jpg", b"\xff\xd8\xff"), _bild("webp", b"RIFF\x04\x00\x00\x00WEBP"),
+        ):
+            with self.subTest(format=bild.get("format") if isinstance(bild, dict) else bild):
+                self.flerval["alternativ"][1]["bild"] = bild
+                svar = self.client.post("/api/beslut", json={"slug": "vy", "definition": self.definition})
+                self.assertEqual(svar.status_code, 422)
+                self.assertIn("Kort 2, alternativ egen", svar.json()["detail"])
+        self.assertEqual(self.client.get("/api/beslut/vy").status_code, 404)
+
+    def test_rasterformat_avkodas_vid_create_och_update(self):
+        start = PNG.index(b"IDAT")
+        slut = start + 8 + int.from_bytes(PNG[start - 4:start], "big")
+        block = PNG[start:start + 6]
+        avbruten_png = PNG[:start - 4] + b"\x00\x00\x00\x02" + block
+        avbruten_png += zlib.crc32(block).to_bytes(4, "big") + PNG[slut:]
+        riff_innehall = WEBP[8:16] + b"\x0c\x00\x00\x00" + WEBP[20:32]
+        avbruten_webp = b"RIFF" + len(riff_innehall).to_bytes(4, "little") + riff_innehall
+        tom_jpg = b"\xff\xd8" + JPG[2:20] + b"\xff\xd9"
+        for fmt, riktig, trasig, mediatyp in (
+            ("png", PNG, avbruten_png, "image/png"),
+            ("jpg", JPG, tom_jpg, "image/jpeg"),
+            ("webp", WEBP, avbruten_webp, "image/webp"),
+        ):
+            with self.subTest(format=fmt):
+                self.forslag["bild"] = _bild(fmt, trasig)
+                fel = self.client.post("/api/beslut", json={"slug": fmt, "definition": self.definition})
+                self.assertEqual(fel.status_code, 422, fel.text)
+                self.assertIn("Kort 1, förslaget", fel.json()["detail"])
+                self.forslag["bild"] = _bild(fmt, riktig)
+                vy = self.skapa(slug=fmt, definition=self.definition)
+                lank = vy["beslut"][0]["bild"]
+                self.assertEqual(self.client.get(lank).headers["content-type"], mediatyp)
+                self.forslag["bild"] = _bild(fmt, trasig)
+                fel = self.client.patch(f"/api/beslut/{fmt}", json={"definition": self.definition})
+                self.assertEqual(fel.status_code, 422, fel.text)
+                self.assertEqual(self.client.get(lank).content, riktig)
+
+    def test_rasterbildens_format_och_pixelyta_kontrolleras(self):
+        self.forslag["bild"] = _bild("jpg", PNG)
+        svar = self.client.post("/api/beslut", json={"slug": "vy", "definition": self.definition})
+        self.assertEqual(svar.status_code, 422)
+        self.forslag["bild"] = _bild("png", PNG)
+        with patch.object(beslutsbilder, "MAX_BILDPIXLAR", 80):
+            svar = self.client.post("/api/beslut", json={"slug": "vy", "definition": self.definition})
+        self.assertEqual(svar.status_code, 422)
+        self.assertIn("högst 16 miljoner pixlar", svar.json()["detail"])
+
+    def test_patch_med_aterlasta_bildlankar_behaller_bilder_och_tider(self):
+        self.skapa(definition=self.definition)
+        self.svara("1", "ja")
+        hamtad = self.client.get("/api/beslut/vy").json()
+        svar = self.client.patch("/api/beslut/vy", json={"definition": hamtad})
+        self.assertEqual(svar.status_code, 200, svar.text)
+        self.assertEqual(svar.json()["beslut"], hamtad["beslut"])
+        self.assertEqual(self.client.get(hamtad["beslut"][0]["bild"]).content, PNG)
+        self.assertEqual(self.client.get(hamtad["beslut"][1]["alternativ"][0]["bild"]).content, SVG)
+
+    def test_patch_avvisar_frammande_och_okanda_bildlankar(self):
+        vy = self.skapa(definition=self.definition)
+        annan = self.skapa(slug="annan", definition=self.definition)
+        tidigare = vy["beslut"][0]["bild"]
+        for lank, fel in (
+            (annan["beslut"][0]["bild"], "måste peka på en bild i den här vyn"),
+            ("/api/beslut/vy/bilder/" + "0" * 64, "finns inte kvar i vyn"),
+        ):
+            with self.subTest(lank=lank):
+                vy["beslut"][0]["bild"] = lank
+                svar = self.client.patch("/api/beslut/vy", json={"definition": vy})
+                self.assertEqual(svar.status_code, 422)
+                self.assertIn("Kort 1, förslaget", svar.json()["detail"])
+                self.assertIn(fel, svar.json()["detail"])
+                self.assertEqual(self.client.get("/api/beslut/vy").json()["beslut"][0]["bild"], tidigare)
+                self.assertEqual(self.client.get(tidigare).content, PNG)
+
+    def test_uppdatera_och_ta_bort_bilder(self):
+        fran = self.skapa(definition=self.definition)["beslut"][0]["bild"]
+        self.svara("1", "ja")
+        patch = self.client.patch
+        lika = patch("/api/beslut/vy", json={"definition": self.definition})
+        self.assertFalse(lika.json()["beslut"][0]["andrat_efter_svar"])
+        patch("/api/beslut/vy", json={"project": "portal"})
+        self.assertEqual(self.client.get(fran).content, PNG)
+        self.forslag["bild"] = _bild("png", b"Ogiltig bild")
+        fel = patch("/api/beslut/vy", json={"definition": self.definition})
+        self.assertEqual(fel.status_code, 422)
+        self.assertIn("Kort 1, förslaget", fel.json()["detail"])
+        self.assertEqual(self.client.get(fran).content, PNG)
+        self.forslag["bild"] = _bild("svg", SVG)
+        ok = patch("/api/beslut/vy", json={"definition": self.definition})
+        self.assertEqual(ok.status_code, 200, ok.text)
+        kort = ok.json()["beslut"][0]
+        self.assertTrue(kort["andrat_efter_svar"])
+        self.assertEqual(kort["svar"]["val"], "ja")
+        self.assertEqual(self.client.get(kort["bild"]).content, SVG)
+        self.assertEqual(self.client.get(fran).status_code, 404)
+        self.assertEqual(self.client.delete("/api/beslut/vy").status_code, 200)
+        self.skapa()
+        self.assertEqual(self.client.get(kort["bild"]).status_code, 404)
 
 
 class SvarTest(_BeslutTest):

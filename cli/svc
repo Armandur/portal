@@ -490,13 +490,54 @@ def cmd_test_show(args):
 
 # --- Beslutsvyer ---------------------------------------------------------------
 
+BESLUT_BILD_MAX_BYTES = 5 * 1024 * 1024  # Samma gräns som i app/beslutsbilder.py.
+
+
+def _las_beslutsbild(varde, katalog):
+    if not isinstance(varde, str) or not varde.strip() or "://" in varde:
+        raise ValueError("Ange en lokal sökväg till bilden.")
+    if varde.startswith("/api/beslut/") and "/bilder/" in varde:
+        return varde  # Portalen kontrollerar att bilden finns i samma vy.
+    fil = katalog / varde
+    fmt = fil.suffix.lower().lstrip(".")
+    if fmt not in {"png", "jpg", "jpeg", "webp", "svg"}:
+        raise ValueError("Bilden måste vara PNG, JPG, WebP eller SVG.")
+    try:
+        if not fil.is_file():
+            raise OSError()
+        with fil.open("rb") as bildfil:
+            data = bildfil.read(BESLUT_BILD_MAX_BYTES + 1)
+    except OSError as fel:
+        raise ValueError(f"Kunde inte läsa bildfilen {varde!r}.") from fel
+    if len(data) > BESLUT_BILD_MAX_BYTES:
+        raise ValueError("Bilden får vara högst 5 MiB.")
+    return {"format": fmt, "data": base64.b64encode(data).decode("ascii")}
+
+
 def _las_definition(sokvag):
     try:
         with open(sokvag, encoding="utf-8") as f:
-            return json.load(f)
+            definition = json.load(f)
     except (OSError, ValueError) as e:
         print(f"Kan inte läsa {sokvag}: {e}", file=sys.stderr)
         sys.exit(1)
+    kort = definition.get("beslut") if isinstance(definition, dict) else None
+    if not isinstance(kort, list):
+        return definition
+    for k in kort:
+        if not isinstance(k, dict):
+            continue
+        alternativ = k.get("alternativ")
+        poster = [k, *alternativ] if isinstance(alternativ, list) else [k]
+        for post in poster:
+            if not isinstance(post, dict) or post.get("bild") is None:
+                continue
+            try:
+                post["bild"] = _las_beslutsbild(post["bild"], Path(sokvag).parent)
+            except ValueError as fel:
+                plats = "förslaget" if post is k else f"alternativ {post.get('id', '?')}"
+                sys.exit(f"Fel på kort {k.get('id', '?')}, {plats}. {fel}")
+    return definition
 
 
 def cmd_beslut_create(args):

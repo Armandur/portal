@@ -6,6 +6,11 @@ const SLUG = document.querySelector("main").dataset.slug;
 const API = `/api/beslut/${encodeURIComponent(SLUG)}`;
 const JA_NEJ = [["ja", "Ja, enligt förslaget"], ["nej", "Nej"], ["vet-ej", "Vet inte än"]];
 const $ = (s) => document.querySelector(s);
+const bildvisare = $("#bildvisare");
+
+bildvisare.addEventListener("click", (event) => {
+  if (event.target === bildvisare) bildvisare.close();
+});
 
 let vy = null;
 let osparat = 0;
@@ -70,6 +75,25 @@ function valknapp(id, s, val, etikett, rek, foljd) {
   return knapp;
 }
 
+function tumnagel(post, text) {
+  const alt = post.bildtext ?? text;
+  const knapp = el("button", "tumnagel");
+  knapp.type = "button";
+  knapp.setAttribute("aria-label", "Visa större bild" + (alt ? ": " + alt : ""));
+  knapp.setAttribute("aria-haspopup", "dialog");
+  const bild = el("img");
+  bild.src = post.bild;
+  bild.alt = alt;
+  knapp.append(bild);
+  knapp.addEventListener("click", () => {
+    const stor = bildvisare.querySelector("img");
+    stor.src = post.bild;
+    stor.alt = alt;
+    bildvisare.showModal();
+  });
+  return knapp;
+}
+
 function kortKlass(k) {
   const v = k.svar.val;
   if (!v) return "";
@@ -83,6 +107,7 @@ function ritaKort(k) {
   const kort = el("article", "beslut " + kortKlass(k));
   kort.append(el("h2", "", k.titel));
   if (k.forslag) kort.append(rad("forslag", k.alternativ ? "Bakgrund:" : "Förslag:", k.forslag));
+  if (k.bild) kort.append(tumnagel(k, k.forslag));
   if (k.foljd) kort.append(rad("foljd", "Följd:", k.foljd));
   if (k.andrat_efter_svar) kort.append(el("p", "andrat", "Kortet ändrat efter ditt svar. Läs det igen."));
 
@@ -90,7 +115,16 @@ function ritaKort(k) {
   val.setAttribute("role", "group");
   val.setAttribute("aria-label", "Svar på " + k.titel);
   if (k.alternativ) {
-    for (const a of k.alternativ) val.append(valknapp(id, s, a.id, a.text, a.rekommenderat, a.foljd));
+    for (const a of k.alternativ) {
+      const knapp = valknapp(id, s, a.id, a.text, a.rekommenderat, a.foljd);
+      if (a.bild) {
+        const rad = el("div", "alternativ-med-bild");
+        rad.append(tumnagel(a, a.text), knapp);
+        val.append(rad);
+      } else {
+        val.append(knapp);
+      }
+    }
     val.append(valknapp(id, s, "vet-ej", "Vet inte än"));
   } else {
     for (const [v, text] of JA_NEJ) val.append(valknapp(id, s, v, text));
@@ -293,7 +327,7 @@ function visaNya(forra) {
 }
 
 async function hamtaIgen() {
-  if (vy && osparat === 0 && document.activeElement?.tagName !== "TEXTAREA") {
+  if (vy && osparat === 0 && document.activeElement?.tagName !== "TEXTAREA" && !bildvisare.open) {
     try {
       const nytt = await apiFetch(API);
       if (JSON.stringify(nytt) !== JSON.stringify(vy)) {
