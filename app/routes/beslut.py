@@ -84,15 +84,11 @@ class Definition(BaseModel):
             raise ValueError("Två kort har samma id.")
         return self
 
-    def med_bilder(self, slug: str) -> tuple[dict, dict]:
+    def med_bilder(self, slug: str) -> tuple[dict, list[beslutsbilder.Bild]]:
         # exclude_none ger samma JSON varje gång, så ett oförändrat kort
         # känns igen vid uppdatering och behåller sin tid.
         definition = self.model_dump(exclude_none=True)
-        try:
-            bilder = beslutsbilder.forbered(slug, definition["beslut"])
-        except beslutsbilder.OgiltigBild as fel:
-            raise HTTPException(422, str(fel)) from fel
-        return definition, bilder
+        return definition, beslutsbilder.forbered(slug, definition["beslut"])
 
 
 class VyIn(BaseModel):
@@ -144,9 +140,11 @@ def lista_vyer():
 
 @router.post("")
 def skapa_vy(payload: VyIn):
-    definition, bilder = payload.definition.med_bilder(payload.slug)
     try:
+        definition, bilder = payload.definition.med_bilder(payload.slug)
         beslut.skapa(payload.slug, definition, payload.task_ref, payload.project, bilder=bilder)
+    except beslutsbilder.OgiltigBild as fel:
+        raise HTTPException(422, str(fel)) from fel
     except sqlite3.IntegrityError:
         raise HTTPException(409, f"Det finns redan en beslutsvy som heter '{payload.slug}'.")
     return beslut.hamta(payload.slug)
@@ -176,8 +174,12 @@ def hamta_bild(slug: str, bild_id: str):
 @router.patch("/{slug}")
 def uppdatera_vy(slug: str, payload: VyPatch):
     meta = {f: getattr(payload, f) for f in ("task_ref", "project") if f in payload.model_fields_set}
-    definition, bilder = payload.definition.med_bilder(slug) if payload.definition else (None, None)
-    if not beslut.uppdatera(slug, definition, bilder=bilder, **meta):
+    try:
+        definition, bilder = payload.definition.med_bilder(slug) if payload.definition else (None, None)
+        uppdaterad = beslut.uppdatera(slug, definition, bilder=bilder, **meta)
+    except beslutsbilder.OgiltigBild as fel:
+        raise HTTPException(422, str(fel)) from fel
+    if not uppdaterad:
         raise _saknas(slug)
     return beslut.hamta(slug)
 

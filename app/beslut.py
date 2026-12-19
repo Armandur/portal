@@ -122,7 +122,7 @@ def _skriv_kort(conn, vy_id: int, kort: list[dict]) -> None:
 
 
 def skapa(slug: str, definition: dict, task_ref: str | None = None, project: str | None = None,
-          *, bilder: dict | None = None) -> None:
+          *, bilder: list[beslutsbilder.Bild] | None = None) -> None:
     """Kastar sqlite3.IntegrityError om slugen redan finns."""
     huvud = {f: definition.get(f) for f in HUVUDFALT}
     conn = get_conn()
@@ -132,13 +132,14 @@ def skapa(slug: str, definition: dict, task_ref: str | None = None, project: str
             (slug, json.dumps(huvud, ensure_ascii=False), task_ref, project, _nu()),
         )
         _skriv_kort(conn, cur.lastrowid, definition["beslut"])
-        beslutsbilder.ersatt(conn, cur.lastrowid, bilder or {})
+        beslutsbilder.ersatt(conn, cur.lastrowid, bilder or [])
         conn.commit()
     finally:
         conn.close()
 
 
-def uppdatera(slug: str, definition: dict | None = None, *, bilder: dict | None = None, **meta) -> bool:
+def uppdatera(slug: str, definition: dict | None = None,
+              *, bilder: list[beslutsbilder.Bild] | None = None, **meta) -> bool:
     """Byter definition och/eller task_ref/project. Återöppnar alltid vyn.
 
     Svaren rörs inte. Ett kort som försvinner behåller sitt svar i tabellen,
@@ -154,7 +155,7 @@ def uppdatera(slug: str, definition: dict | None = None, *, bilder: dict | None 
             conn.execute("UPDATE beslut_vyer SET huvud = ? WHERE id = ?",
                          (json.dumps(huvud, ensure_ascii=False), vy_id))
             _skriv_kort(conn, vy_id, definition["beslut"])
-            beslutsbilder.ersatt(conn, vy_id, bilder or {})
+            beslutsbilder.ersatt(conn, vy_id, bilder or [])
         for falt in ("task_ref", "project"):
             if falt in meta:
                 conn.execute(f"UPDATE beslut_vyer SET {falt} = ? WHERE id = ?", (meta[falt] or None, vy_id))

@@ -247,6 +247,8 @@ sökväg, absolut eller relativ till `.beslut.json`. `svc beslut create` och
 `update` kopierar bilden till vyn. Bilderna får vara högst 5 MiB styck och
 20 MiB sammanlagt. Portalen stöder PNG, JPG, WebP och SVG.
 
+Vid uppdatering kan du också återanvända en befintlig bildlänk från samma vy.
+
 Sätt `bildtext` för att beskriva bilden för skärmläsare. Om fältet saknas
 använder sidan förslagets eller alternativets text. Klicka på tumnageln för
 att se bilden i större format.

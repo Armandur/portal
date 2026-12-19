@@ -496,6 +496,8 @@ BESLUT_BILD_MAX_BYTES = 5 * 1024 * 1024  # Samma gräns som i app/beslutsbilder.
 def _las_beslutsbild(varde, katalog):
     if not isinstance(varde, str) or not varde.strip() or "://" in varde:
         raise ValueError("Ange en lokal sökväg till bilden.")
+    if varde.startswith("/api/beslut/") and "/bilder/" in varde:
+        return varde  # Portalen kontrollerar att bilden finns i samma vy.
     fil = katalog / varde
     fmt = fil.suffix.lower().lstrip(".")
     if fmt not in {"png", "jpg", "jpeg", "webp", "svg"}:

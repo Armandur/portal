@@ -154,7 +154,8 @@ class BildTest(_BeslutTest):
             "https://example.invalid/bild.png", "/tmp/bild.png", _bild("gif", PNG),
             _bild("png", b"Inte en PNG-bild"), _bild("svg", b"<html/>"),
             _bild("svg", b'<!DOCTYPE svg>' + SVG), {"format": "png", "data": "!!"},
-            _bild("png", b"0" * (5 * 1024 * 1024 + 1)),
+            _bild("png", b"0" * (5 * 1024 * 1024 + 1)), _bild("png", b"\x89PNG\r\n\x1a\n"),
+            _bild("jpg", b"\xff\xd8\xff"), _bild("webp", b"RIFF\x04\x00\x00\x00WEBP"),
         ):
             with self.subTest(format=bild.get("format") if isinstance(bild, dict) else bild):
                 self.flerval["alternativ"][1]["bild"] = bild
@@ -162,6 +163,33 @@ class BildTest(_BeslutTest):
                 self.assertEqual(svar.status_code, 422)
                 self.assertIn("Kort 2, alternativ egen", svar.json()["detail"])
         self.assertEqual(self.client.get("/api/beslut/vy").status_code, 404)
+
+    def test_patch_med_aterlasta_bildlankar_behaller_bilder_och_tider(self):
+        self.skapa(definition=self.definition)
+        self.svara("1", "ja")
+        hamtad = self.client.get("/api/beslut/vy").json()
+        svar = self.client.patch("/api/beslut/vy", json={"definition": hamtad})
+        self.assertEqual(svar.status_code, 200, svar.text)
+        self.assertEqual(svar.json()["beslut"], hamtad["beslut"])
+        self.assertEqual(self.client.get(hamtad["beslut"][0]["bild"]).content, PNG)
+        self.assertEqual(self.client.get(hamtad["beslut"][1]["alternativ"][0]["bild"]).content, SVG)
+
+    def test_patch_avvisar_frammande_och_okanda_bildlankar(self):
+        vy = self.skapa(definition=self.definition)
+        annan = self.skapa(slug="annan", definition=self.definition)
+        tidigare = vy["beslut"][0]["bild"]
+        for lank, fel in (
+            (annan["beslut"][0]["bild"], "måste peka på en bild i den här vyn"),
+            ("/api/beslut/vy/bilder/" + "0" * 64, "finns inte kvar i vyn"),
+        ):
+            with self.subTest(lank=lank):
+                vy["beslut"][0]["bild"] = lank
+                svar = self.client.patch("/api/beslut/vy", json={"definition": vy})
+                self.assertEqual(svar.status_code, 422)
+                self.assertIn("Kort 1, förslaget", svar.json()["detail"])
+                self.assertIn(fel, svar.json()["detail"])
+                self.assertEqual(self.client.get("/api/beslut/vy").json()["beslut"][0]["bild"], tidigare)
+                self.assertEqual(self.client.get(tidigare).content, PNG)
 
     def test_uppdatera_och_ta_bort_bilder(self):
         fran = self.skapa(definition=self.definition)["beslut"][0]["bild"]

@@ -70,6 +70,16 @@ class BildTest(unittest.TestCase):
                 self.assertIn("kort 1, alternativ a", str(fel.exception))
                 request.assert_not_called()
 
+    def test_update_skickar_aterlast_bildlank_till_portalen(self):
+        lank = "/api/beslut/vy/bilder/" + "0" * 64
+        self._skriv_definition(lank)
+        svar = {"slug": "vy", "summary": {"total": 1}, "beslut": [], "url": "/beslut/vy"}
+        with patch.object(svc, "_request", return_value=svar) as request, contextlib.redirect_stdout(io.StringIO()):
+            svc.cmd_beslut_update(self.args)
+        metod, path, body = request.call_args.args
+        self.assertEqual((metod, path), ("PATCH", "/api/beslut/vy"))
+        self.assertEqual(body["definition"]["beslut"][0]["alternativ"][0]["bild"], lank)
+
 
 class VantaTest(unittest.TestCase):
     """`svc beslut vanta` ska avslutas på ett nytt tryck och tåla en portal
