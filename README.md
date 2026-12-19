@@ -246,6 +246,8 @@ Sätt `bild` på ett alternativ eller på själva ja/nej-kortet. Ange en lokal
 sökväg, absolut eller relativ till `.beslut.json`. `svc beslut create` och
 `update` kopierar bilden till vyn. Bilderna får vara högst 5 MiB styck och
 20 MiB sammanlagt. Portalen stöder PNG, JPG, WebP och SVG.
+En rasterbild får ha högst 16 miljoner pixlar per bildruta och 64 miljoner
+pixlar i alla bildrutor tillsammans.
 
 Vid uppdatering kan du också återanvända en befintlig bildlänk från samma vy.
 

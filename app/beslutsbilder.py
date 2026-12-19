@@ -4,13 +4,20 @@ import base64
 import re
 from dataclasses import dataclass
 from hashlib import sha256
+from io import BytesIO
+from struct import error as Strukturfel
 from xml.etree import ElementTree
+
+from PIL import Image
 
 from app.database import get_conn
 
 MAX_BYTES = 5 * 1024 * 1024  # Samma gräns som i cli/svc.
 MAX_VY_BYTES = 20 * 1024 * 1024
+MAX_BILDPIXLAR = 16_000_000
+MAX_PIXLAR_MED_BILDRUTOR = 64_000_000
 MIME = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "svg": "image/svg+xml"}
+RASTERFORMAT = {"png": "PNG", "jpg": "JPEG", "webp": "WEBP"}
 BILDLANK = re.compile(r"/api/beslut/([a-z0-9][a-z0-9-]{0,47})/bilder/([0-9a-f]{64})")
 
 SCHEMA = """
@@ -40,56 +47,40 @@ class _SvgTrad(ElementTree.TreeBuilder):
         raise OgiltigBild("SVG-filen innehåller en del som portalen inte tillåter.")
 
 
-def _giltig_png(data: bytes) -> bool:
-    if not data.startswith(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") or len(data) < 33:
-        return False
-    if not int.from_bytes(data[16:20], "big") or not int.from_bytes(data[20:24], "big"):
-        return False
-    position = 33
-    har_bilddata = False
-    while position + 12 <= len(data):
-        storlek = int.from_bytes(data[position:position + 4], "big")
-        typ = data[position + 4:position + 8]
-        position += 12 + storlek
-        if typ == b"IEND":
-            return har_bilddata and storlek == 0 and position == len(data)
-        if typ == b"IDAT" and storlek > 0:
-            har_bilddata = True
-    return False
+def _validera_raster(fmt: str, data: bytes) -> None:
+    pillformat = RASTERFORMAT[fmt]
+    try:
+        with Image.open(BytesIO(data), formats=(pillformat,)) as raster:
+            if raster.format != pillformat:
+                raise OgiltigBild("Bildens innehåll stämmer inte med filformatet.")
+            pixlar = raster.width * raster.height
+            bildrutor = getattr(raster, "n_frames", 1)
+            if pixlar > MAX_BILDPIXLAR:
+                raise OgiltigBild("Bilden får ha högst 16 miljoner pixlar.")
+            if bildrutor * pixlar > MAX_PIXLAR_MED_BILDRUTOR:
+                raise OgiltigBild("Bilden får ha högst 64 miljoner pixlar sammanlagt i alla bildrutor.")
+            raster.verify()
+        with Image.open(BytesIO(data), formats=(pillformat,)) as raster:
+            for ruta in range(bildrutor):
+                raster.seek(ruta)
+                raster.load()
+    except OgiltigBild:
+        raise
+    except Image.DecompressionBombError as fel:
+        raise OgiltigBild("Bilden får ha högst 16 miljoner pixlar.") from fel
+    except (OSError, EOFError, SyntaxError, Strukturfel, ValueError) as fel:
+        raise OgiltigBild("Kunde inte läsa bilden. Kontrollera filformatet och att bilden går att öppna.") from fel
 
 
-def _giltig_webp(data: bytes) -> bool:
-    if len(data) < 20 or not data.startswith(b"RIFF") or data[8:12] != b"WEBP":
-        return False
-    if int.from_bytes(data[4:8], "little") + 8 != len(data):
-        return False
-    position = 12
-    har_bilddata = False
-    while position + 8 <= len(data):
-        typ = data[position:position + 4]
-        storlek = int.from_bytes(data[position + 4:position + 8], "little")
-        position += 8 + storlek + (storlek % 2)
-        if (typ == b"VP8 " and storlek >= 10) or (typ == b"VP8L" and storlek >= 5):
-            har_bilddata = True
-        if typ == b"ANMF" and storlek >= 24:
-            har_bilddata = True
-    return har_bilddata and position == len(data)
-
-
-def _ratt_format(fmt: str, data: bytes) -> bool:
-    if fmt == "png":
-        return _giltig_png(data)
-    if fmt == "jpg":
-        return len(data) >= 14 and data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9")
-    if fmt == "webp":
-        return _giltig_webp(data)
+def _validera_svg(data: bytes) -> None:
     try:
         rot = ElementTree.fromstring(data, parser=ElementTree.XMLParser(target=_SvgTrad()))
     except OgiltigBild:
         raise
-    except (ElementTree.ParseError, LookupError, ValueError):
-        return False
-    return rot.tag == "{http://www.w3.org/2000/svg}svg"
+    except (ElementTree.ParseError, LookupError, ValueError) as fel:
+        raise OgiltigBild("Kunde inte läsa SVG-bilden.") from fel
+    if rot.tag != "{http://www.w3.org/2000/svg}svg":
+        raise OgiltigBild("Bildens innehåll stämmer inte med filformatet.")
 
 
 def _avkoda(bild: object) -> tuple[str, bytes]:
@@ -108,8 +99,10 @@ def _avkoda(bild: object) -> tuple[str, bytes]:
         raise OgiltigBild("Bildinnehållet kunde inte läsas.") from fel
     if len(data) > MAX_BYTES:
         raise OgiltigBild("Bilden får vara högst 5 MiB.")
-    if not _ratt_format(fmt, data):
-        raise OgiltigBild("Bildens innehåll stämmer inte med filformatet.")
+    if fmt == "svg":
+        _validera_svg(data)
+    else:
+        _validera_raster(fmt, data)
     return MIME[fmt], data
 
 

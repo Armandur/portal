@@ -2,13 +2,16 @@ import base64
 import copy
 import tempfile
 import unittest
+import zlib
 from datetime import datetime, timedelta
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
-from app import beslut
+from app import beslut, beslutsbilder
 from app import database as db
 from app import testruns
 from app.main import app
@@ -29,9 +32,17 @@ DEF = {
         },
     ],
 }
-PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aT5sAAAAASUVORK5CYII="
-)
+
+
+def _rasterbild(fmt):
+    with BytesIO() as data:
+        Image.new("RGB", (12, 8), "blue").save(data, format=fmt)
+        return data.getvalue()
+
+
+PNG = _rasterbild("PNG")
+JPG = _rasterbild("JPEG")
+WEBP = _rasterbild("WEBP")
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>void 0</script></svg>'
 
 
@@ -163,6 +174,44 @@ class BildTest(_BeslutTest):
                 self.assertEqual(svar.status_code, 422)
                 self.assertIn("Kort 2, alternativ egen", svar.json()["detail"])
         self.assertEqual(self.client.get("/api/beslut/vy").status_code, 404)
+
+    def test_rasterformat_avkodas_vid_create_och_update(self):
+        start = PNG.index(b"IDAT")
+        slut = start + 8 + int.from_bytes(PNG[start - 4:start], "big")
+        block = PNG[start:start + 6]
+        avbruten_png = PNG[:start - 4] + b"\x00\x00\x00\x02" + block
+        avbruten_png += zlib.crc32(block).to_bytes(4, "big") + PNG[slut:]
+        riff_innehall = WEBP[8:16] + b"\x0c\x00\x00\x00" + WEBP[20:32]
+        avbruten_webp = b"RIFF" + len(riff_innehall).to_bytes(4, "little") + riff_innehall
+        tom_jpg = b"\xff\xd8" + JPG[2:20] + b"\xff\xd9"
+        for fmt, riktig, trasig, mediatyp in (
+            ("png", PNG, avbruten_png, "image/png"),
+            ("jpg", JPG, tom_jpg, "image/jpeg"),
+            ("webp", WEBP, avbruten_webp, "image/webp"),
+        ):
+            with self.subTest(format=fmt):
+                self.forslag["bild"] = _bild(fmt, trasig)
+                fel = self.client.post("/api/beslut", json={"slug": fmt, "definition": self.definition})
+                self.assertEqual(fel.status_code, 422, fel.text)
+                self.assertIn("Kort 1, förslaget", fel.json()["detail"])
+                self.forslag["bild"] = _bild(fmt, riktig)
+                vy = self.skapa(slug=fmt, definition=self.definition)
+                lank = vy["beslut"][0]["bild"]
+                self.assertEqual(self.client.get(lank).headers["content-type"], mediatyp)
+                self.forslag["bild"] = _bild(fmt, trasig)
+                fel = self.client.patch(f"/api/beslut/{fmt}", json={"definition": self.definition})
+                self.assertEqual(fel.status_code, 422, fel.text)
+                self.assertEqual(self.client.get(lank).content, riktig)
+
+    def test_rasterbildens_format_och_pixelyta_kontrolleras(self):
+        self.forslag["bild"] = _bild("jpg", PNG)
+        svar = self.client.post("/api/beslut", json={"slug": "vy", "definition": self.definition})
+        self.assertEqual(svar.status_code, 422)
+        self.forslag["bild"] = _bild("png", PNG)
+        with patch.object(beslutsbilder, "MAX_BILDPIXLAR", 80):
+            svar = self.client.post("/api/beslut", json={"slug": "vy", "definition": self.definition})
+        self.assertEqual(svar.status_code, 422)
+        self.assertIn("högst 16 miljoner pixlar", svar.json()["detail"])
 
     def test_patch_med_aterlasta_bildlankar_behaller_bilder_och_tider(self):
         self.skapa(definition=self.definition)
