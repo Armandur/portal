@@ -7,13 +7,14 @@ Klientkontraktet är `PUT /api/modelljobb/{uuid}` med hela jobbets läge och
 
 import base64
 import binascii
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
-from app import modelljobb
+from app import fjarrjobb, modelljobb
+from app.routes.fjarrjobb import kraver_eget_ursprung
 
 router = APIRouter(prefix="/api/modelljobb")
 
@@ -46,6 +47,24 @@ class AktuellIn(BaseModel):
     rubrik: str | None = Field(None, max_length=200)
 
 
+class GpuIn(BaseModel):
+    anvant_mb: float | None = Field(None, ge=0)
+    fritt_mb: float | None = Field(None, ge=0)
+    belastning: float | None = Field(None, ge=0, le=100)
+
+
+class FjarrIn(BaseModel):
+    """Var jobbet körs och hur det går. Jobb med fältet får `styr` i svaret."""
+    dator: Literal[fjarrjobb.DATORER]
+    lage: Literal[("vantar", "kor") + fjarrjobb.SLUTLAGEN]
+    kraver_gpu: bool = False
+    vantar_pa: str | None = Field(None, max_length=300)
+    logg: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=30)
+    # Blir en länk på sidan, så andra scheman än http och https avvisas.
+    resultat: str | None = Field(None, max_length=2000, pattern=r"^https?://\S+$")
+    gpu: GpuIn | None = None
+
+
 class JobbIn(BaseModel):
     beskrivning: str = Field(min_length=1, max_length=200)
     projekt: str | None = Field(None, max_length=80)
@@ -63,6 +82,7 @@ class JobbIn(BaseModel):
     spar: list[SparIn] = Field(default_factory=list, max_length=20)
     fel: list[FelIn] = Field(default_factory=list, max_length=50)
     aktuell: AktuellIn | None = None
+    fjarr: FjarrIn | None = None
 
 
 class DelIn(BaseModel):
@@ -128,6 +148,15 @@ def ta_bort(uuid: str):
     except modelljobb.JobbFel as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"status": "borttaget", "uuid": uuid}
+
+
+@router.post("/{uuid}/avbryt", dependencies=[Depends(kraver_eget_ursprung)])
+def avbryt(uuid: str):
+    """Begär avbrott. Klienten läser det i `styr` och stoppar jobbet själv."""
+    hamta(uuid)
+    if not fjarrjobb.begar_avbrott(uuid):
+        raise HTTPException(409, "Jobbet är redan klart eller går inte att avbryta härifrån.")
+    return hamta(uuid)
 
 
 @router.post("/{uuid}/preview")

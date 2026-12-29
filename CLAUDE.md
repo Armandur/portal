@@ -62,7 +62,25 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   vakttråd som går varje minut. Token läses från `~/.config/portal/ntfy.env`
   via `EnvironmentFile` i unit-filen. Saknas den skickas inga notiser.
   Routes i `app/routes/modelljobb.py`, sidan i `modelljobb.html` +
-  `static/modelljobb.js`.
+  `static/modelljobb.js` och `modelljobb.css`.
+- `app/fjarrjobb.py` - fjärrjobb, alltså modelljobb med fältet `fjarr` (från
+  kommandot gpu-jobb). Här ligger brytaren för rasmus-dator3 (tabellen
+  `fjarrjobb_brytare`, av från början), avbrott, kön och datorns läge.
+  Jobben ligger kvar i `modelljobb`, i kolumnerna `fjarr`, `avbryt_begard`
+  och `konr`. Skickar klienten `fjarr` får den `styr` i svaret på sin PUT:
+  `avbryt`, `brytare_pa` och `forst_i_kon`. **Portalen stoppar aldrig ett
+  jobb.** Den sparar begäran, och klienten läser den och stoppar själv.
+  Turordningen är `konr`, som sätts när jobbet först hörs av. Starttiden
+  duger inte, den räknas om vid varje rapport. Ett köande jobb som tigit i
+  två minuter håller ingen plats. Ett köande jobb tar inte heller något
+  anspråk. `dator_lage()` kör bara `nvidia-smi --query-gpu` över ssh, en
+  fråga åt gången och med 12 s cache. Sidan frågar bara när den syns.
+  Routes i `app/routes/fjarrjobb.py` (`/api/fjarrjobb/brytare` och
+  `/dator`) och `POST /api/modelljobb/{uuid}/avbryt`. Brytaren och avbrott
+  går genom `kraver_eget_ursprung`, som jämför Origin med Host inklusive
+  port. Nya styrande routes på sidan ska ha samma spärr. Sidans del ligger
+  i `static/fjarrjobb.js`. Den och `modelljobb.js` bygger allt som DOM-noder
+  med `mjEl`, aldrig med innerHTML.
 - `app/beslut.py` - beslutsvyer (/beslut): Rasmus svarar per kort, agenten
   svarar under. Egna tabeller (`beslut_vyer`, `beslut_kort`, `beslut_svar`).
   Definitionen har beslutsvy-skillens `.beslut.json`-form och valideras i

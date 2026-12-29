@@ -116,7 +116,8 @@ def efter_rapport(jobb: dict, var_klar: bool) -> None:
     if not _langt_nog(jobb):
         return
     if jobb["klar"] and not var_klar:
-        avbrutet = any(f["text"].startswith(AVBROTS) for f in jobb["fel"])
+        avbrutet = (any(f["text"].startswith(AVBROTS) for f in jobb["fel"])
+                    or jobb.get("fjarr", {}).get("lage") in ("fel", "avbrutet"))
         _skicka(jobb, "fel" if avbrutet else "klar")
     elif not jobb["klar"] and jobb["notis_lage"] in ("tyst", "overgivet"):
         _skicka(jobb, "igang")
