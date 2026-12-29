@@ -19,7 +19,7 @@ import shutil
 import sqlite3
 import time
 
-from app import config, modelljobb_notis, ollama
+from app import config, fjarrjobb, modelljobb_notis, ollama
 from app.database import _ensure_column, get_conn
 
 logger = logging.getLogger(__name__)
@@ -113,6 +113,7 @@ def init_schema() -> None:
         _ensure_column(conn, "modelljobb", "notis", "INTEGER NOT NULL DEFAULT 1")
         _ensure_column(conn, "modelljobb", "notis_lage", "TEXT")
         _ensure_column(conn, "modelljobb_preview", "meta", "TEXT")
+        fjarrjobb.init_schema(conn)
         conn.commit()
     finally:
         conn.close()
@@ -173,6 +174,9 @@ def _hantera_ansprak(data: dict, tidigare: sqlite3.Row | None) -> tuple[bool, st
                 # Någon annan har tagit över, och då är det inte vårt att släppa.
                 logger.info("Släppte inte anspråket på %s: %s", namn, exc)
         return False, None
+    if (data.get("fjarr") or {}).get("lage") == "vantar":
+        # Ett köande jobb använder inte grafikkortet och ska inte hålla det.
+        return tog, None
     try:
         tog_nu = _forlang_ansprak(namn, agare, data["beskrivning"])
     except ollama.AnsprakUpptaget as exc:
@@ -181,7 +185,10 @@ def _hantera_ansprak(data: dict, tidigare: sqlite3.Row | None) -> tuple[bool, st
 
 
 def spara(uuid: str, data: dict) -> dict:
-    """Sparar klientens ögonblicksbild. `data` är redan schemavaliderad."""
+    """Sparar klientens ögonblicksbild. `data` är redan schemavaliderad.
+
+    Skickar klienten `fjarr` får den även `styr` i svaret.
+    """
     uuid = validera_uuid(uuid)
     nu = time.time()
     # Klientens klocka kan gå fel. Med dess sändtid flyttas alla tider till
@@ -197,6 +204,7 @@ def spara(uuid: str, data: dict) -> dict:
                      "anrop_start": flytta(s.get("anrop_start"))})
     fel = [{**f, "tid": flytta(f.get("tid")) or nu} for f in data["fel"][-20:]]
 
+    fjarr = data.get("fjarr")
     with get_conn() as conn:
         tidigare = conn.execute("SELECT * FROM modelljobb WHERE uuid = ?", (uuid,)).fetchone()
         start = flytta(data.get("start")) or (tidigare["start"] if tidigare else nu)
@@ -204,8 +212,9 @@ def spara(uuid: str, data: dict) -> dict:
         conn.execute(
             """INSERT INTO modelljobb (uuid, beskrivning, projekt, agare, endpoint, host,
                    pid, version, start, senast, klar, spar, fel, aktuell, tog_ansprak,
-                   ansprak_konflikt, prompt, notis)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ansprak_konflikt, prompt, notis, fjarr, konr)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                   (SELECT COALESCE(MAX(konr), 0) + 1 FROM modelljobb))
                ON CONFLICT(uuid) DO UPDATE SET
                    beskrivning = excluded.beskrivning, projekt = excluded.projekt,
                    agare = excluded.agare, endpoint = excluded.endpoint,
@@ -214,7 +223,9 @@ def spara(uuid: str, data: dict) -> dict:
                    spar = excluded.spar, fel = excluded.fel, aktuell = excluded.aktuell,
                    tog_ansprak = excluded.tog_ansprak,
                    ansprak_konflikt = excluded.ansprak_konflikt,
-                   prompt = excluded.prompt, notis = excluded.notis""",
+                   prompt = excluded.prompt, notis = excluded.notis,
+                   fjarr = excluded.fjarr,
+                   konr = COALESCE(modelljobb.konr, excluded.konr)""",
             (
                 uuid, data["beskrivning"], data.get("projekt"), data.get("agare"),
                 data.get("endpoint"), data.get("host"), data.get("pid"), data.get("version"),
@@ -222,10 +233,13 @@ def spara(uuid: str, data: dict) -> dict:
                 json.dumps(fel, ensure_ascii=False),
                 json.dumps(data.get("aktuell"), ensure_ascii=False) if data.get("aktuell") else None,
                 int(tog), konflikt, data.get("prompt"), int(data.get("notis", True)),
+                json.dumps(fjarr, ensure_ascii=False) if fjarr else None,
             ),
         )
     jobb = hamta(uuid)
     modelljobb_notis.efter_rapport(jobb, var_klar=bool(tidigare and tidigare["klar"]))
+    if fjarr:
+        jobb["styr"] = fjarrjobb.styr(uuid, fjarr["dator"])
     return jobb
 
 
@@ -247,7 +261,7 @@ def _berakna_spar(s: dict, nu: float) -> dict:
     vantar = round(nu - anrop_start) if anrop_start and not slut else None
     fastnat = vantar is not None and vantar > max(ANROP_FASTNAT_MIN, 5 * (per_enhet or 0))
     tokens, eval_s = s.get("tokens"), s.get("eval_s")
-    tok_per_s = round(tokens / eval_s, 1) if tokens and eval_s else None
+    tok_per_s = round(tokens / eval_s, 1) if tokens and eval_s and eval_s >= 0.001 else None
     procent = None
     if totalt:
         procent = min(100, round(100 * klara / totalt))
@@ -329,7 +343,15 @@ def _berakna(row: sqlite3.Row, conn: sqlite3.Connection, nu: float) -> dict:
         "notis": bool(row["notis"]),
         "notis_lage": row["notis_lage"],
         "previews": _previews(conn, row["uuid"]),
+        **_fjarrfalt(row),
     }
+
+
+def _fjarrfalt(row: sqlite3.Row) -> dict:
+    """Bara för fjärrjobb, så svaret till övriga klienter är oförändrat."""
+    if not row["fjarr"]:
+        return {}
+    return {"fjarr": json.loads(row["fjarr"]), "avbryt_begard": row["avbryt_begard"], "konr": row["konr"]}
 
 
 def hamta(uuid: str) -> dict | None:

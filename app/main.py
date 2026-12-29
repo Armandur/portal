@@ -6,14 +6,18 @@ App-instans, lifespan och router-registrering.
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import BASE_DIR, PORTAL_PORT
 from app.database import clean_expired_shares, init_db, upsert_service
 from app.ledger import import_ledger, write_ledger
 from app.ports import clean_dead_ephemeral_services
-from app.routes import api, beslut as beslut_routes, modelljobb as modelljobb_routes, ollama as ollama_routes, pages
+from app.routes import api, beslut as beslut_routes, fjarrjobb as fjarrjobb_routes, modelljobb as modelljobb_routes, ollama as ollama_routes, pages
 from app import beslut, modelljobb, modelljobb_notis, ollama, testruns
 
 
@@ -63,9 +67,25 @@ app = FastAPI(
     redoc_url=None,
 )
 
+
+@app.exception_handler(RequestValidationError)
+async def ogiltig_indata(request: Request, exc: RequestValidationError):
+    """FastAPI:s vanliga 422, även när det avvisade värdet är NaN eller oändligt.
+
+    Standardsvaret upprepar värdet, och JSON kan inte bära det. Då blev
+    svaret 500 i stället för 422.
+    """
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except ValueError:
+        fel = [{k: v for k, v in f.items() if k != "input"} for f in exc.errors()]
+        return JSONResponse({"detail": jsonable_encoder(fel)}, status_code=422)
+
+
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 app.include_router(api.router)
 app.include_router(ollama_routes.router)
 app.include_router(modelljobb_routes.router)
+app.include_router(fjarrjobb_routes.router)
 app.include_router(beslut_routes.router)
 app.include_router(pages.router)

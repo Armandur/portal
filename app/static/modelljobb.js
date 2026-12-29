@@ -1,6 +1,10 @@
 // Modelljobb: pågående körningar grupperade per endpoint, med förlopp,
 // beräknad sluttid och previews. Jobben pollas ofta, endpointernas hälsa
 // sällan - en sondering kostar en timeout per nedsläckt maskin.
+// Fjärrjobben (brytaren, kön, loggen) ligger i fjarrjobb.js.
+//
+// Texterna kommer från vilken klient som helst. Allt byggs därför som
+// DOM-noder med textContent, aldrig med innerHTML.
 
 const MJ_LISTA = document.getElementById("mj-lista");
 const MJ_AVSLUTADE = document.getElementById("mj-avslutade");
@@ -9,6 +13,16 @@ const MJ_DLG = document.getElementById("mj-dlg");
 
 let mjJobb = { pagaende: [], avslutade: [] };
 let mjEndpoints = [];
+
+// Barnen är noder eller text. Tomma värden hoppas över.
+function mjEl(tagg, klass, ...barn) {
+  const e = document.createElement(tagg);
+  if (klass) e.className = klass;
+  e.append(...barn.flat().filter((b) => b !== null && b !== undefined && b !== "" && b !== false));
+  return e;
+}
+
+const mjMeta = (text) => mjEl("p", "ep-meta muted", text);
 
 function mjTid(s) {
   if (s === null || s === undefined) return "okänt";
@@ -23,6 +37,22 @@ function mjKlocka(sekunderKvar) {
 }
 
 const mjDecimal = (x) => String(x).replace(".", ",");
+
+function mjStapel(procent, klass, etikett) {
+  const fyllning = mjEl("i");
+  const stapel = mjEl("div", `mj-bar ${klass}`, fyllning);
+  stapel.setAttribute("role", "progressbar");
+  stapel.setAttribute("aria-label", etikett);
+  stapel.setAttribute("aria-valuemin", "0");
+  stapel.setAttribute("aria-valuemax", "100");
+  // Okänt totalt: stapeln glider i stället, och då får ingen inline-bredd
+  // skriva över den.
+  if (procent !== null) {
+    stapel.setAttribute("aria-valuenow", procent);
+    fyllning.style.width = `${procent}%`;
+  }
+  return stapel;
+}
 
 function mjSpar(s) {
   const okand = s.totalt === null;
@@ -42,15 +72,13 @@ function mjSpar(s) {
   if (s.avklippta) extra.push(`${s.avklippta} avklippta`);
   if (extra.length) info += ` · ${extra.join(" · ")}`;
   const vantar = s.vantar_sekunder !== null && s.vantar_sekunder !== undefined
-    ? `<span class="spar-info ${s.fastnat ? "mj-fastnat" : ""}">${s.fastnat ? "Har troligen fastnat: " : ""}väntar på svar sedan ${escapeHtml(mjTid(s.vantar_sekunder))}${s.anrop_rubrik ? ` (${escapeHtml(s.anrop_rubrik)})` : ""}</span>` : "";
-  const bredd = s.lage === "klar" ? 100 : (s.procent || 0);
-  // Okänt totalt: stapeln glider i stället, och då får ingen inline-bredd
-  // skriva över den.
-  const stil = okand && s.lage !== "klar" ? "" : ` style="width:${bredd}%"`;
-  return `<div class="spar"><span class="spar-namn">${escapeHtml(s.modell)}</span>
-    <div class="mj-bar ${s.lage === "klar" ? "klar" : ""} ${okand && s.lage === "pågår" ? "okand" : ""}"
-      role="progressbar" aria-valuemin="0" aria-valuemax="100" ${okand ? "" : `aria-valuenow="${bredd}"`}><i${stil}></i></div>
-    <span class="spar-info">${escapeHtml(info)}</span>${vantar}</div>`;
+    ? mjEl("span", `spar-info ${s.fastnat ? "mj-fastnat" : ""}`,
+      `${s.fastnat ? "Har troligen fastnat: " : ""}väntar på svar sedan ${mjTid(s.vantar_sekunder)}${s.anrop_rubrik ? ` (${s.anrop_rubrik})` : ""}`) : null;
+  const klar = s.lage === "klar";
+  const procent = klar ? 100 : okand ? null : (s.procent || 0);
+  return mjEl("div", "spar", mjEl("span", "spar-namn", s.modell),
+    mjStapel(procent, klar ? "klar" : okand && s.lage === "pågår" ? "okand" : "", s.modell),
+    mjEl("span", "spar-info", info), vantar);
 }
 
 const MJ_AVKLIPPT = ["length", "max_tokens"];
@@ -75,15 +103,40 @@ function mjFormatera(text, format) {
   }
 }
 
+function mjBild(url, alt) {
+  const img = mjEl("img");
+  img.src = url;
+  img.alt = alt;
+  img.loading = "lazy";
+  return img;
+}
+
+// Klicket fångas centralt och öppnar jämförelsen för previewen.
+function mjPreviewKnapp(j, p, klass, ...barn) {
+  const knapp = mjEl("button", klass, ...barn);
+  knapp.type = "button";
+  knapp.dataset.uuid = j.uuid;
+  knapp.dataset.preview = p.id;
+  knapp.dataset.nyckel = `preview-${p.id}-${klass}`;
+  return knapp;
+}
+
 function mjPreview(j, p) {
   // Kortet visar det som säger mest: en bild om någon del har en, och svaret
   // före indata som text.
   const bildUrl = p.indata.bild || p.svar.bild;
-  const bild = bildUrl ? `<img src="${escapeHtml(bildUrl)}" alt="" loading="lazy">` : "";
-  const text = p.svar.text || p.indata.text || "";
-  return `<button class="prev ${p.jamfor ? "jamforbar" : ""}" data-uuid="${escapeHtml(j.uuid)}" data-id="${p.id}">
-    ${bild}${p.jamfor ? `<span class="badge docs">jämför</span> ` : ""}${p.meta && MJ_AVKLIPPT.includes(p.meta.done_reason) ? `<span class="badge down">avklippt</span> ` : ""}<strong>${escapeHtml(p.rubrik)}</strong> · <span class="muted">${escapeHtml(p.spar)}</span>
-    <span class="txt">${escapeHtml(text)}</span></button>`;
+  return mjPreviewKnapp(j, p, `prev ${p.jamfor ? "jamforbar" : ""}`,
+    bildUrl && mjBild(bildUrl, ""),
+    p.jamfor && [mjEl("span", "badge docs", "jämför"), " "],
+    p.meta && MJ_AVKLIPPT.includes(p.meta.done_reason) && [mjEl("span", "badge down", "avklippt"), " "],
+    mjEl("strong", "", p.rubrik), " · ", mjEl("span", "muted", p.spar),
+    mjEl("span", "txt", p.svar.text || p.indata.text));
+}
+
+function mjUtfallbar(nyckel, rubrik, ...barn) {
+  const d = mjEl("details", "prompt", mjEl("summary", "", rubrik), ...barn);
+  d.dataset.nyckel = nyckel;
+  return d;
 }
 
 // Jobbets prompt och de spår som har en egen. Spår utan egen prompt kör
@@ -95,84 +148,102 @@ function mjPrompter(j) {
   return lista;
 }
 
-function mjPromptHtml(p) {
-  return `${p.rubrik ? `<h4>${escapeHtml(p.rubrik)}</h4>` : ""}<pre>${escapeHtml(p.text)}</pre>`;
-}
-
-function mjJobbHtml(j) {
+function mjJobbNod(j) {
   const sluttid = j.overgivet ? `övergivet, tyst i ${mjTid(j.sedan)}`
-    : j.klar ? `klart efter ${mjTid(j.tid)}`
-    : j.kvar_sekunder !== null ? `allt klart ca ${mjKlocka(j.kvar_sekunder)}` : "sluttid okänd";
-  const vem = [j.projekt, j.agare, j.host].filter(Boolean).map(escapeHtml).join(" · ");
+    : j.klar ? `${j.fjarr ? "slut" : "klart"} efter ${mjTid(j.tid)}`
+    : fjVantar(j) ? "" : j.kvar_sekunder !== null ? `allt klart ca ${mjKlocka(j.kvar_sekunder)}` : "sluttid okänd";
+  const vem = j.fjarr
+    ? [j.agare && `ägare ${j.agare}`, fjPlats(j), j.projekt]
+    : [j.projekt, j.agare, j.host];
   const varningar = [];
   if (j.tyst) varningar.push(`Inget hört på ${mjTid(j.sedan)}. Gränsen för det här jobbet är ${mjTid(j.tyst_grans)}.`);
   if (j.ansprak_konflikt) varningar.push(`Anspråket gick inte att ta: ${j.ansprak_konflikt}`);
-  const previews = j.previews.slice(0, 24);
+  const slutbild = fjSlutbild(j);
+  const previews = j.previews.filter((p) => p !== slutbild).slice(0, 24);
   const prompter = mjPrompter(j);
-  return `<div class="jobb">
-    <div class="jobb-head"><strong>${escapeHtml(j.beskrivning)}</strong>
-      <span class="muted jobb-sub">${escapeHtml(sluttid)}</span></div>
-    <div class="muted jobb-sub">${vem}${vem ? " · " : ""}pågått ${mjTid(j.tid)} · senast hört ${mjTid(j.sedan)} sedan</div>
-    ${varningar.map((v) => `<p class="varning">${escapeHtml(v)}</p>`).join("")}
-    ${j.spar.map(mjSpar).join("")}
-    ${prompter.length ? `<details class="prompt" data-nyckel="prompt-${escapeHtml(j.uuid)}">
-      <summary>Prompt</summary>${prompter.map(mjPromptHtml).join("")}</details>` : ""}
-    ${j.fel.slice(-3).map((f) => `<p class="felrad">${escapeHtml(f.modell ? `${f.modell}: ` : "")}${escapeHtml(f.text)}</p>`).join("")}
-    ${previews.length ? `<div class="remsa" data-uuid="${escapeHtml(j.uuid)}">${previews.map((p) => mjPreview(j, p)).join("")}</div>` : ""}
-  </div>`;
+  const remsa = previews.length ? mjEl("div", "remsa", previews.map((p) => mjPreview(j, p))) : null;
+  if (remsa) remsa.dataset.scroll = `remsa-${j.uuid}`;
+  return mjEl("div", "jobb",
+    mjEl("div", "jobb-head", mjEl("strong", "", j.beskrivning, j.fjarr && [" ", fjBadge(j)]),
+      sluttid && mjEl("span", "muted jobb-sub", sluttid)),
+    mjEl("div", "muted jobb-sub",
+      [...vem, `${j.klar ? "tog" : fjVantar(j) ? "i kön" : "pågått"} ${mjTid(j.tid)}`, `senast hört ${mjTid(j.sedan)} sedan`]
+        .filter(Boolean).join(" · ")),
+    varningar.map((v) => mjEl("p", "varning", v)),
+    fjVantar(j) ? fjOrsak(j) : j.spar.map(mjSpar),
+    j.fjarr && fjGpu(j),
+    prompter.length > 0 && mjUtfallbar(`prompt-${j.uuid}`, "Prompt",
+      prompter.map((p) => [p.rubrik && mjEl("h4", "", p.rubrik), mjEl("pre", "", p.text)]).flat()),
+    j.fel.slice(-3).map((f) => mjEl("p", "felrad", f.modell ? `${f.modell}: ` : "", f.text)),
+    slutbild && mjPreviewKnapp(j, slutbild, "fj-slutbild", mjBild(slutbild.svar.bild, `Slutbild: ${slutbild.rubrik}`)),
+    remsa,
+    j.fjarr && fjSlut(j));
 }
 
 function mjEndpointMeta(ep) {
   if (!ep) return "";
   const delar = [];
-  if (ep.description) delar.push(escapeHtml(ep.description));
-  if (ep.ansprak) delar.push(`anspråk: ${escapeHtml(ep.ansprak.agare)}, ${ep.ansprak.minuter_kvar} min kvar`);
+  if (ep.description) delar.push(ep.description);
+  if (ep.ansprak) delar.push(`anspråk: ${ep.ansprak.agare}, ${ep.ansprak.minuter_kvar} min kvar`);
   if (ep.laddade) {
     delar.push(ep.laddade.length
-      ? `laddat: ${ep.laddade.map((m) => `${escapeHtml(m.namn)}${m.gpu_procent !== null ? ` ${m.gpu_procent} % GPU` : ""}`).join(", ")}`
+      ? `laddat: ${ep.laddade.map((m) => `${m.namn}${m.gpu_procent !== null ? ` ${m.gpu_procent} % GPU` : ""}`).join(", ")}`
       : "inget laddat");
   }
   return delar.join(" · ");
 }
 
 function mjBadge(ep) {
-  if (!ep) return `<span class="badge docs">extern</span>`;
+  if (!ep) return [mjEl("span", "badge docs", "extern")];
   const delar = [];
-  if (ep.up !== undefined) delar.push(`<span class="badge ${ep.up ? "up" : "down"}">${ep.up ? "uppe" : "svarar inte"}</span>`);
-  if (ep.is_active) delar.push(`<span class="badge docs">aktiv i växlaren</span>`);
-  return delar.join("");
+  if (ep.up !== undefined) delar.push(mjEl("span", `badge ${ep.up ? "up" : "down"}`, ep.up ? "uppe" : "svarar inte"));
+  if (ep.is_active) delar.push(mjEl("span", "badge docs", "aktiv i växlaren"));
+  return delar;
 }
 
 function mjRita() {
-  // Remsornas scrollläge överlever omritningen, annars hoppar de tillbaka
-  // till början var 5:e sekund medan man läser.
-  // Samma sak för en utfälld prompt.
+  // En knapp som just trycks ned får inte bytas ut, då går klicket förlorat.
+  // Nästa hämtning ritar i stället.
+  if (document.querySelector("main button:active, main summary:active")) return;
+  // Scrolläge, utfällda delar och fokus överlever omritningen, annars hoppar
+  // sidan var 5:e sekund medan man läser. En logg som står längst ner följer med.
   const scroll = {};
-  MJ_LISTA.querySelectorAll(".remsa").forEach((r) => { scroll[r.dataset.uuid] = r.scrollLeft; });
+  document.querySelectorAll("[data-scroll]").forEach((r) => {
+    const langstNer = r.scrollTop + r.clientHeight >= r.scrollHeight - 4;
+    scroll[r.dataset.scroll] = { x: r.scrollLeft, y: langstNer ? null : r.scrollTop };
+  });
   const oppna = new Set([...document.querySelectorAll("details[data-nyckel][open]")].map((d) => d.dataset.nyckel));
+  const fokus = document.activeElement?.dataset?.nyckel;
 
+  const ovriga = mjJobb.pagaende.filter((j) => !j.fjarr);
   const grupper = new Map(mjEndpoints.map((e) => [e.name, []]));
-  for (const j of mjJobb.pagaende) {
+  for (const j of ovriga) {
     const nyckel = j.endpointnamn || j.endpoint || "okänd endpoint";
     if (!grupper.has(nyckel)) grupper.set(nyckel, []);
     grupper.get(nyckel).push(j);
   }
-  MJ_LISTA.innerHTML = [...grupper.entries()].map(([namn, jobb]) => {
+  const artiklar = [...grupper.entries()].map(([namn, jobb]) => {
     const ep = mjEndpoints.find((e) => e.name === namn);
     const meta = mjEndpointMeta(ep);
-    return `<article class="endpoint ${ep && ep.is_active ? "ollama-active" : ""}">
-      <div class="ep-head"><h3>${escapeHtml(namn)}</h3>${mjBadge(ep)}</div>
-      ${meta ? `<p class="ep-meta muted">${meta}</p>` : ""}
-      ${jobb.map(mjJobbHtml).join("") || `<p class="ep-meta muted">Inga pågående jobb.</p>`}
-    </article>`;
-  }).join("") || `<p class="muted">Inga endpoints och inga pågående jobb.</p>`;
-
-  MJ_LISTA.querySelectorAll(".remsa").forEach((r) => { r.scrollLeft = scroll[r.dataset.uuid] || 0; });
+    return mjEl("article", `endpoint ${ep && ep.is_active ? "ollama-active" : ""}`,
+      mjEl("div", "ep-head", mjEl("h3", "", namn), mjBadge(ep)),
+      meta && mjMeta(meta),
+      jobb.length ? jobb.map(mjJobbNod) : mjMeta("Inga pågående jobb."));
+  });
+  MJ_LISTA.replaceChildren(...(artiklar.length ? artiklar : [mjEl("p", "muted", "Inga endpoints och inga pågående jobb.")]));
+  fjRitaJobb(mjJobb.pagaende.filter((j) => j.fjarr));
 
   document.getElementById("mj-avslutade-rubrik").textContent = `Avslutade jobb (${mjJobb.avslutade.length})`;
-  MJ_AVSLUTADE.innerHTML = mjJobb.avslutade.map(mjJobbHtml).join("")
-    || `<p class="muted">Inga avslutade jobb ännu.</p>`;
+  MJ_AVSLUTADE.replaceChildren(...(mjJobb.avslutade.length
+    ? mjJobb.avslutade.map(mjJobbNod) : [mjEl("p", "muted", "Inga avslutade jobb ännu.")]));
+
   document.querySelectorAll("details[data-nyckel]").forEach((d) => { d.open = oppna.has(d.dataset.nyckel); });
+  document.querySelectorAll("[data-scroll]").forEach((r) => {
+    const forra = scroll[r.dataset.scroll];
+    r.scrollLeft = forra?.x || 0;
+    r.scrollTop = forra?.y ?? r.scrollHeight;
+  });
+  if (fokus) document.querySelector(`[data-nyckel="${CSS.escape(fokus)}"]`)?.focus({ preventScroll: true });
 }
 
 function mjVisaFel(text) {
@@ -199,11 +270,9 @@ async function mjHamtaEndpoints(sondera) {
   }
 }
 
-function mjDelHtml(del_, format, alt) {
-  const delar = [];
-  if (del_.bild) delar.push(`<img src="${escapeHtml(del_.bild)}" alt="${escapeHtml(alt)}">`);
-  if (del_.text) delar.push(`<pre>${escapeHtml(mjFormatera(del_.text, format))}</pre>`);
-  return delar.join("");
+function mjDel(del_, format, alt) {
+  return [del_.bild && mjBild(del_.bild, alt),
+    del_.text && mjEl("pre", "", mjFormatera(del_.text, format))].filter(Boolean);
 }
 
 function mjOppnaJamforelse(uuid, id) {
@@ -217,34 +286,35 @@ function mjOppnaJamforelse(uuid, id) {
   const spar = [...new Set([...j.spar.map((s) => s.modell), ...samma.map((p) => p.spar)])];
   // Indata är densamma för alla spår, så den visas en gång överst.
   const indata = samma.find((p) => p.indata.bild || p.indata.text);
-  const jobbPrompt = j.prompt
-    ? `<details><summary>Prompt</summary><pre>${escapeHtml(j.prompt)}</pre></details>` : "";
+  const prompt = (rubrik, text) => mjEl("details", "", mjEl("summary", "", rubrik), mjEl("pre", "", text));
   document.getElementById("mj-dlg-titel").textContent = `${vald.rubrik} · ${j.beskrivning}`;
-  document.getElementById("mj-dlg-bild").innerHTML =
-    (indata ? `<h4 class="mj-del">Indata</h4>${mjDelHtml(indata.indata, "text", `Indata ${vald.rubrik}`)}` : "")
-    + jobbPrompt;
-  document.getElementById("mj-dlg-jamfor").innerHTML = spar.map((s) => {
+  document.getElementById("mj-dlg-bild").replaceChildren(
+    ...(indata ? [mjEl("h4", "mj-del", "Indata"), ...mjDel(indata.indata, "text", `Indata ${vald.rubrik}`)] : []),
+    ...(j.prompt ? [prompt("Prompt", j.prompt)] : []));
+  document.getElementById("mj-dlg-jamfor").replaceChildren(...spar.map((s) => {
     const svar = samma.filter((p) => p.spar === s).sort((a, b) => b.jamfor - a.jamfor)[0];
     const egen = j.spar.find((x) => x.modell === s && x.prompt);
-    const prompt = egen
-      ? `<details><summary>Spårets prompt</summary><pre>${escapeHtml(egen.prompt)}</pre></details>` : "";
-    const innehall = svar ? (mjDelHtml(svar.svar, svar.format, `Svar från ${s}`) || `<p class="ep-meta muted">(tomt svar)</p>`)
-      : `<p class="ep-meta muted">Inget sparat svar för den här rubriken.</p>`;
+    const innehall = svar ? mjDel(svar.svar, svar.format, `Svar från ${s}`) : [];
     const meta = svar ? mjMetaText(svar.meta) : "";
-    const metaHtml = meta ? `<p class="ep-meta ${MJ_AVKLIPPT.includes(svar.meta.done_reason) ? "mj-fastnat" : "muted"}">${escapeHtml(meta)}</p>` : "";
-    return `<div><h4>${escapeHtml(s)}</h4>${metaHtml}${innehall}${prompt}</div>`;
-  }).join("");
+    return mjEl("div", "", mjEl("h4", "", s),
+      meta && mjEl("p", `ep-meta ${MJ_AVKLIPPT.includes(svar.meta.done_reason) ? "mj-fastnat" : "muted"}`, meta),
+      innehall.length ? innehall : mjMeta(svar ? "(tomt svar)" : "Inget sparat svar för den här rubriken."),
+      egen && prompt("Spårets prompt", egen.prompt));
+  }));
   MJ_DLG.showModal();
 }
 
 document.addEventListener("click", (e) => {
-  const knapp = e.target.closest(".prev");
-  if (knapp) mjOppnaJamforelse(knapp.dataset.uuid, Number(knapp.dataset.id));
+  const knapp = e.target.closest("[data-preview]");
+  if (knapp) mjOppnaJamforelse(knapp.dataset.uuid, Number(knapp.dataset.preview));
 });
 document.getElementById("mj-stang").addEventListener("click", () => MJ_DLG.close());
 MJ_DLG.addEventListener("click", (e) => { if (e.target === MJ_DLG) MJ_DLG.close(); });
 
 mjHamtaEndpoints(false).then(() => mjHamtaEndpoints(true));
+fjHamtaBrytare();
+fjHamtaDator();
 mjHamtaJobb();
-setInterval(mjHamtaJobb, 5000);
+setInterval(() => { mjHamtaJobb(); fjHamtaBrytare(); }, 5000);
+setInterval(fjHamtaDator, 15000);
 setInterval(() => mjHamtaEndpoints(true), 30000);
