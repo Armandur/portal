@@ -153,7 +153,7 @@ function mjJobbNod(j) {
     : j.klar ? `${j.fjarr ? "slut" : "klart"} efter ${mjTid(j.tid)}`
     : fjVantar(j) ? "" : j.kvar_sekunder !== null ? `allt klart ca ${mjKlocka(j.kvar_sekunder)}` : "sluttid okänd";
   const vem = j.fjarr
-    ? [j.agare && `ägare ${j.agare}`, `${j.klar ? "kördes" : fjVantar(j) ? "ska köras" : "körs"} på ${j.fjarr.dator}`, j.projekt]
+    ? [j.agare && `ägare ${j.agare}`, fjPlats(j), j.projekt]
     : [j.projekt, j.agare, j.host];
   const varningar = [];
   if (j.tyst) varningar.push(`Inget hört på ${mjTid(j.sedan)}. Gränsen för det här jobbet är ${mjTid(j.tyst_grans)}.`);

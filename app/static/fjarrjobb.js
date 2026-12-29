@@ -8,7 +8,8 @@ const FJ_DLG = document.getElementById("fj-dlg");
 
 let fjBrytare = null; // null tills läget är hämtat
 
-const fjVantar = (j) => Boolean(j.fjarr) && !j.klar && j.fjarr.lage === "vantar";
+const fjSlutat = (j) => j.klar || j.overgivet;
+const fjVantar = (j) => Boolean(j.fjarr) && !fjSlutat(j) && j.fjarr.lage === "vantar";
 const fjTal = (n) => Math.round(n).toLocaleString("sv-SE");
 
 function fjVisaFel(text) {
@@ -19,12 +20,19 @@ function fjVisaFel(text) {
 
 // ---- Delar av ett jobbkort, anropade från mjJobbNod ----
 
+function fjPlats(j) {
+  const verb = fjVantar(j) ? "ska köras" : !fjSlutat(j) ? "körs"
+    : j.fjarr.lage === "vantar" ? "hann inte köras" : "kördes";
+  return `${verb} på ${j.fjarr.dator}`;
+}
+
 const FJ_LAGEN = {
   vantar: ["conflict", "väntar"], kor: ["docs", "kör"], klart: ["up", "klart"],
   fel: ["down", "fel"], avbrutet: ["down", "avbrutet"],
 };
 
 function fjBadge(j) {
+  if (j.overgivet) return mjEl("span", "badge down", "övergivet");
   const [klass, text] = FJ_LAGEN[j.fjarr.lage];
   // Klienten avslutade utan att säga hur det gick.
   if (j.klar && ["vantar", "kor"].includes(j.fjarr.lage)) return mjEl("span", "badge unknown", "avslutat");
@@ -45,7 +53,7 @@ function fjOrsak(j) {
 
 function fjGpu(j) {
   const g = j.fjarr.gpu;
-  if (!g || j.klar) return null;
+  if (!g || fjSlutat(j)) return null;
   const delar = [];
   if (g.anvant_mb !== null) delar.push(`${fjTal(g.anvant_mb)} MB använt`);
   if (g.fritt_mb !== null) delar.push(`${fjTal(g.fritt_mb)} MB ledigt`);
@@ -89,10 +97,10 @@ function fjSlut(j) {
     logg.dataset.scroll = `logg-${j.uuid}`;
     logg.tabIndex = 0;
     logg.setAttribute("aria-label", "Senaste loggraderna");
-    delar.push(j.klar ? mjUtfallbar(`logg-${j.uuid}`, "Logg", logg) : logg);
+    delar.push(fjSlutat(j) ? mjUtfallbar(`logg-${j.uuid}`, "Logg", logg) : logg);
   }
   if (j.fjarr.resultat) delar.push(fjResultat(j.fjarr.resultat));
-  if (!j.klar && !j.overgivet && ["vantar", "kor"].includes(j.fjarr.lage)) delar.push(fjAvbrytKnapp(j));
+  if (!fjSlutat(j) && ["vantar", "kor"].includes(j.fjarr.lage)) delar.push(fjAvbrytKnapp(j));
   return delar;
 }
 

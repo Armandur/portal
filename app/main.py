@@ -6,7 +6,11 @@ App-instans, lifespan och router-registrering.
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import BASE_DIR, PORTAL_PORT
@@ -62,6 +66,21 @@ app = FastAPI(
     docs_url="/api/docs",
     redoc_url=None,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def ogiltig_indata(request: Request, exc: RequestValidationError):
+    """FastAPI:s vanliga 422, även när det avvisade värdet är NaN eller oändligt.
+
+    Standardsvaret upprepar värdet, och JSON kan inte bära det. Då blev
+    svaret 500 i stället för 422.
+    """
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except ValueError:
+        fel = [{k: v for k, v in f.items() if k != "input"} for f in exc.errors()]
+        return JSONResponse({"detail": jsonable_encoder(fel)}, status_code=422)
+
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 app.include_router(api.router)

@@ -82,6 +82,25 @@ class FjarrjobbRouteTest(unittest.TestCase):
                 self._put(fjarr=_fjarr(**fel), kod=422)
         self._put(fjarr=_fjarr(logg=["x" * 300] * 30))
 
+    def test_orimliga_tal_avvisas_och_faller_inte_listan(self):
+        self._put("jobb-frisk", _fjarr())
+        spar = '"spar": [{"modell": "m", "klara": 1, "totalt": 2, %s}]'
+        for falt in ('"fjarr": {"dator": "ubuntu-ai", "lage": "kor", "gpu": {"anvant_mb": 1e400}}',
+                     '"fjarr": {"dator": "ubuntu-ai", "lage": "kor", "gpu": {"fritt_mb": NaN}}',
+                     '"start": 1e400', '"start": -1e400', '"start": NaN', '"skickad": 1e400',
+                     '"skickad": 1e308, "start": 1e308', spar % '"start": 1e400', spar % '"eval_s": 1e400',
+                     spar % f'"fran": 1{"0" * 400}'):
+            with self.subTest(falt=falt[:60]):
+                svar = self.client.put("/api/modelljobb/jobb-trasig", headers={"Content-Type": "application/json"},
+                                       content='{"beskrivning": "x", %s}' % falt)
+                self.assertEqual(svar.status_code, 422, svar.text)
+        svar = self.client.post("/api/modelljobb/jobb-frisk/preview", headers={"Content-Type": "application/json"},
+                                content='{"spar": "m", "rubrik": "r", "meta": {"tok_per_s": 1e400}}')
+        self.assertEqual(svar.status_code, 422, svar.text)
+        svar = self.client.get("/api/modelljobb")
+        self.assertEqual(svar.status_code, 200)
+        self.assertEqual([j["uuid"] for j in svar.json()["pagaende"]], ["jobb-frisk"])
+
     # --- kön ---
 
     def test_aldst_i_kon_ar_forst(self):
@@ -95,6 +114,18 @@ class FjarrjobbRouteTest(unittest.TestCase):
         self._styr("jobb-aaaa")
         svar = self._put("jobb-bbbb", _fjarr(), start=time.time() - 9999)
         self.assertFalse(svar["styr"]["forst_i_kon"])
+
+    def test_jobb_fran_fore_migrationen_far_koplats(self):
+        # Rader som fanns när kolumnen kom till har inget konr.
+        for uuid in ("jobb-gam1", "jobb-gam2"):
+            self._put(uuid)
+        with db.get_conn() as conn:
+            conn.execute("UPDATE modelljobb SET konr = NULL")
+        self.assertTrue(self._styr("jobb-gam1")["forst_i_kon"])
+        self.assertFalse(self._styr("jobb-gam2")["forst_i_kon"])
+        self.assertFalse(self._styr("jobb-nytt")["forst_i_kon"])
+        self.assertTrue(self._styr("jobb-gam1")["forst_i_kon"])
+        self.assertFalse(self._styr("jobb-gam2")["forst_i_kon"])
 
     def test_kon_ar_per_dator(self):
         self._styr("jobb-aaaa")

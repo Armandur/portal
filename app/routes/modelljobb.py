@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app import fjarrjobb, modelljobb
 from app.routes.fjarrjobb import kraver_eget_ursprung
@@ -19,41 +19,51 @@ from app.routes.fjarrjobb import kraver_eget_ursprung
 router = APIRouter(prefix="/api/modelljobb")
 
 
-class SparIn(BaseModel):
+# Alla jobb läses i samma svar. Ett tal som blir oändligt i JSON eller i
+# uträkningen av takten fäller därför hela listan, inte bara sitt eget jobb.
+TAL_MAX = 10**13
+Tid = Annotated[float, Field(ge=0, le=TAL_MAX)]
+
+
+class In(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+
+class SparIn(In):
     modell: str = Field(min_length=1, max_length=120)
-    klara: int = Field(0, ge=0)
-    totalt: int | None = Field(None, ge=0)
-    fran: int = Field(0, ge=0)
-    start: float | None = None
-    slut: float | None = None
+    klara: int = Field(0, ge=0, le=TAL_MAX)
+    totalt: int | None = Field(None, ge=0, le=TAL_MAX)
+    fran: int = Field(0, ge=0, le=TAL_MAX)
+    start: Tid | None = None
+    slut: Tid | None = None
     # Spårets egen prompt, när den skiljer sig från jobbets.
     prompt: str | None = Field(None, max_length=modelljobb.PROMPT_MAX)
     # Klient VERSION 2: pågående anrop och summerade siffror från modellen.
-    anrop_start: float | None = None
+    anrop_start: Tid | None = None
     anrop_rubrik: str | None = Field(None, max_length=200)
-    tokens: int | None = Field(None, ge=0)
-    eval_s: float | None = Field(None, ge=0)
-    avklippta: int = Field(0, ge=0)
+    tokens: int | None = Field(None, ge=0, le=TAL_MAX)
+    eval_s: float | None = Field(None, ge=0, le=TAL_MAX)
+    avklippta: int = Field(0, ge=0, le=TAL_MAX)
 
 
-class FelIn(BaseModel):
+class FelIn(In):
     text: str = Field(max_length=300)
     modell: str | None = Field(None, max_length=120)
-    tid: float | None = None
+    tid: Tid | None = None
 
 
-class AktuellIn(BaseModel):
+class AktuellIn(In):
     modell: str | None = Field(None, max_length=120)
     rubrik: str | None = Field(None, max_length=200)
 
 
-class GpuIn(BaseModel):
-    anvant_mb: float | None = Field(None, ge=0)
-    fritt_mb: float | None = Field(None, ge=0)
+class GpuIn(In):
+    anvant_mb: float | None = Field(None, ge=0, le=TAL_MAX)
+    fritt_mb: float | None = Field(None, ge=0, le=TAL_MAX)
     belastning: float | None = Field(None, ge=0, le=100)
 
 
-class FjarrIn(BaseModel):
+class FjarrIn(In):
     """Var jobbet körs och hur det går. Jobb med fältet får `styr` i svaret."""
     dator: Literal[fjarrjobb.DATORER]
     lage: Literal[("vantar", "kor") + fjarrjobb.SLUTLAGEN]
@@ -65,7 +75,7 @@ class FjarrIn(BaseModel):
     gpu: GpuIn | None = None
 
 
-class JobbIn(BaseModel):
+class JobbIn(In):
     beskrivning: str = Field(min_length=1, max_length=200)
     projekt: str | None = Field(None, max_length=80)
     agare: str | None = Field(None, max_length=80)
@@ -73,8 +83,8 @@ class JobbIn(BaseModel):
     host: str | None = Field(None, max_length=80)
     pid: int | None = None
     version: str | None = Field(None, max_length=20)
-    start: float | None = None
-    skickad: float | None = None
+    start: Tid | None = None
+    skickad: Tid | None = None
     klar: bool = False
     # False stänger av ntfy-notiserna för just det här jobbet.
     notis: bool = True
@@ -85,20 +95,20 @@ class JobbIn(BaseModel):
     fjarr: FjarrIn | None = None
 
 
-class DelIn(BaseModel):
+class DelIn(In):
     text: str | None = None
     bild_base64: str | None = Field(None, max_length=280_000)
 
 
-class MetaIn(BaseModel):
+class MetaIn(In):
     """Modellens egna siffror för ett svar, t.ex. ur ollamas /api/chat."""
-    tokens: int | None = Field(None, ge=0)
-    tok_per_s: float | None = Field(None, ge=0)
-    total_s: float | None = Field(None, ge=0)
+    tokens: int | None = Field(None, ge=0, le=TAL_MAX)
+    tok_per_s: float | None = Field(None, ge=0, le=TAL_MAX)
+    total_s: float | None = Field(None, ge=0, le=TAL_MAX)
     done_reason: str | None = Field(None, max_length=40)
 
 
-class PreviewIn(BaseModel):
+class PreviewIn(In):
     spar: str = Field(min_length=1, max_length=120)
     rubrik: str = Field(min_length=1, max_length=200)
     indata: DelIn | None = None

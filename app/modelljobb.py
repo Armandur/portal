@@ -224,7 +224,8 @@ def spara(uuid: str, data: dict) -> dict:
                    tog_ansprak = excluded.tog_ansprak,
                    ansprak_konflikt = excluded.ansprak_konflikt,
                    prompt = excluded.prompt, notis = excluded.notis,
-                   fjarr = excluded.fjarr""",
+                   fjarr = excluded.fjarr,
+                   konr = COALESCE(modelljobb.konr, excluded.konr)""",
             (
                 uuid, data["beskrivning"], data.get("projekt"), data.get("agare"),
                 data.get("endpoint"), data.get("host"), data.get("pid"), data.get("version"),
@@ -260,7 +261,7 @@ def _berakna_spar(s: dict, nu: float) -> dict:
     vantar = round(nu - anrop_start) if anrop_start and not slut else None
     fastnat = vantar is not None and vantar > max(ANROP_FASTNAT_MIN, 5 * (per_enhet or 0))
     tokens, eval_s = s.get("tokens"), s.get("eval_s")
-    tok_per_s = round(tokens / eval_s, 1) if tokens and eval_s else None
+    tok_per_s = round(tokens / eval_s, 1) if tokens and eval_s and eval_s >= 0.001 else None
     procent = None
     if totalt:
         procent = min(100, round(100 * klara / totalt))
