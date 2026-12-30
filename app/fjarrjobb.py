@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 
+from app import datorer
 from app.database import _ensure_column, get_conn
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ _senaste: dict | None = None
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
+    datorer.init_schema(conn)
     conn.executescript(_SCHEMA)
     _ensure_column(conn, "modelljobb", "fjarr", "TEXT")
     _ensure_column(conn, "modelljobb", "avbryt_begard", "REAL")
