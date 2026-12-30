@@ -5,7 +5,8 @@ start. Portalen saknar inloggning, så ingen route lägger till en dator eller
 ändrar ssh-alias, maskinvara, tillåten data eller om den tar emot fjärrjobb.
 
 En modellserver i växlaren hör till en dator genom sitt fält `vard`.
-`ubuntu-ai` får rapportera jobb men är ingen dator i registret.
+`ubuntu-ai` får alltid rapportera jobb. Så länge den står i `URKOPPLADE` har
+den ingen rad, inget kort och ingen brytare, och får inga jobb.
 """
 
 import json
@@ -15,6 +16,10 @@ from app.database import _ensure_column, get_conn
 
 # Körs det reservjobb här rapporterar klienten det här namnet.
 RESERV = "ubuntu-ai"
+
+# Datorer som koden beskriver men som inte är inkopplade. Ta bort namnet här
+# för att koppla in datorn. Brytaren är ändå av tills Rasmus slår på den.
+URKOPPLADE = {RESERV}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS datorer (
@@ -30,26 +35,35 @@ CREATE TABLE IF NOT EXISTS datorer (
     data TEXT NOT NULL DEFAULT '[]',
     lan_karnor INTEGER,
     lan_minne_gb REAL,
-    lan_grafikminne_mb INTEGER
+    lan_grafikminne_mb INTEGER,
+    system TEXT,
+    miljoer TEXT,
+    ordning INTEGER
 );
 """
 
 _FALT = ("namn", "maskinvara", "karnor", "tradar", "minne_gb", "grafikkort",
          "grafikminne_mb", "tar_fjarrjobb", "ssh_alias", "data",
-         "lan_karnor", "lan_minne_gb", "lan_grafikminne_mb")
+         "lan_karnor", "lan_minne_gb", "lan_grafikminne_mb", "system", "miljoer", "ordning")
 
 # `data` säger vilken sorts data som får skickas dit: "oppet" får lämna
 # hemmet, "hemma" får inte det. Utan ssh_alias ansluter portalen aldrig dit.
-# De tre sista talen är det datorn som mest lånar ut till fjärrjobb. Resten av
-# kärnorna lånas aldrig ut. Utan tal lånas inget ut.
-# Mätningen bakom talen finns i fjarrjobb, docs/matning-dator3.md.
+# De tre talen efter det är datorns tak: det mesta den lånar ut till fjärrjobb.
+# Resten av kärnorna lånas aldrig ut. Utan tal lånas inget ut.
+# `miljoer` är miljöerna som finns på datorn. None betyder att jobbet tar med
+# sin egen, som på ubuntu-ai. `ordning` är hastigheten: lägst tal väljs först
+# när det saknas tidigare körtider.
+# Mätningen bakom talen finns i fjarrjobb, docs/matning-dator3.md och
+# docs/matning-ubuntu-ai.md.
 _DATORER = (
     ("rasmus-dator3", "Ryzen 7 9800X3D, 61,5 GB minne, RTX 3080 Ti", 8, 16, 61.5,
      "NVIDIA GeForce RTX 3080 Ti", 12288, 1, "rasmus-dator3", '["oppet", "hemma"]',
-     6, 24, 10240),
+     6, 24, 10240, "windows", '["atlas", "bygge", "torch", "triposg", "warp", "webb"]', 1),
+    (RESERV, "Core i5-10400T, 31 GB minne", 6, 12, 31.0, None, None, 1, None,
+     '["oppet", "hemma"]', 3, 8, 0, "linux", None, 2),
     ("tervo2", "Unraid-servern, RTX 2080 Ti", None, None, None,
      "NVIDIA GeForce RTX 2080 Ti", 11264, 0, None, '["oppet", "hemma"]',
-     None, None, None),
+     None, None, None, None, "[]", None),
 )
 
 
@@ -62,8 +76,16 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "datorer", "lan_karnor", "INTEGER")
     _ensure_column(conn, "datorer", "lan_minne_gb", "REAL")
     _ensure_column(conn, "datorer", "lan_grafikminne_mb", "INTEGER")
+    _ensure_column(conn, "datorer", "system", "TEXT")
+    _ensure_column(conn, "datorer", "miljoer", "TEXT")
+    _ensure_column(conn, "datorer", "ordning", "INTEGER")
     kolumner = ", ".join(_FALT)
+    for namn in URKOPPLADE:
+        if conn.execute("SELECT 1 FROM datorer WHERE namn = ?", (namn,)).fetchone():
+            conn.execute("DELETE FROM datorer WHERE namn = ?", (namn,))
     for rad in _DATORER:
+        if rad[0] in URKOPPLADE:
+            continue
         sparad = conn.execute(f"SELECT {kolumner} FROM datorer WHERE namn = ?", (rad[0],)).fetchone()
         if sparad is None or tuple(sparad) != rad:
             conn.execute(
@@ -73,7 +95,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
 
 
 def _rad(row: sqlite3.Row) -> dict:
-    return {**dict(row), "tar_fjarrjobb": bool(row["tar_fjarrjobb"]), "data": json.loads(row["data"])}
+    return {**dict(row), "tar_fjarrjobb": bool(row["tar_fjarrjobb"]), "data": json.loads(row["data"]),
+            "miljoer": None if row["miljoer"] is None else json.loads(row["miljoer"])}
 
 
 def lista() -> list[dict]:

@@ -70,6 +70,23 @@ class BehovIn(In):
     grafikminne_mb: int | None = Field(None, ge=0, le=TAL_MAX)
 
 
+DatorNamn = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class ValIn(In):
+    """Vad jobbet kräver av datorn. Med fältet väljer portalen dator."""
+    # Datorerna jobbet går att köra på, enligt klienten.
+    kan: list[DatorNamn] = Field(min_length=1, max_length=10)
+    miljo: str | None = Field(None, max_length=40)
+    # "hemma" får inte lämna hemmet.
+    data: Literal["oppet", "hemma"]
+    onskad: DatorNamn | None = None
+    # Samma sorts jobb delar tidigare körtider.
+    sort: str | None = Field(None, max_length=200)
+    # Datorer som nyss sagt nej eller inte svarat.
+    utom: list[DatorNamn] = Field(default_factory=list, max_length=10)
+
+
 class FjarrIn(In):
     """Var jobbet körs och hur det går. Jobb med fältet får `styr` i svaret."""
     # Ett namn ur datorregistret, eller reservdatorn ubuntu-ai.
@@ -85,6 +102,7 @@ class FjarrIn(In):
     behov: BehovIn | None = None
     # Falskt medan klienten väntar ut ett nej från datorn. Då lånas inget.
     lan_onskas: bool = True
+    val: ValIn | None = None
 
     @field_validator("dator")
     @classmethod
