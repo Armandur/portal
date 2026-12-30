@@ -1,5 +1,6 @@
-"""Fjärrjobb: brytaren för rasmus-dator3, avbrott, kön och datorns läge.
+"""Fjärrjobb: brytaren per dator, avbrott, kön och datorns läge.
 
+Vilka datorer som finns står i registret (`app/datorer.py`).
 Jobben själva ligger i modelljobb-tabellen (kolumnerna `fjarr`,
 `avbryt_begard` och `konr`). Portalen stoppar aldrig något. Den sparar vad
 Rasmus begärt, och klienten läser det i svaret på sin nästa rapport.
@@ -16,8 +17,8 @@ from app.database import _ensure_column, get_conn
 
 logger = logging.getLogger(__name__)
 
+# Gäller när en adress eller en klient inte säger vilken dator den menar.
 DATOR = "rasmus-dator3"
-DATORER = (DATOR, "ubuntu-ai")
 SLUTLAGEN = ("klart", "fel", "avbrutet")
 
 # Ett köande jobb rapporterar var femte sekund. Har det tigit så här länge
@@ -49,6 +50,14 @@ _las = threading.Lock()
 _senaste: dict | None = None
 
 
+class OkandDator(ValueError):
+    """Datorn finns inte i registret."""
+
+
+class TarInteJobb(ValueError):
+    """Datorn tar inte emot fjärrjobb."""
+
+
 def init_schema(conn: sqlite3.Connection) -> None:
     datorer.init_schema(conn)
     conn.executescript(_SCHEMA)
@@ -59,31 +68,46 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "modelljobb", "konr", "INTEGER")
 
 
-def brytare() -> dict:
+def brytare(dator: str = DATOR) -> dict:
+    """Okänd dator, eller en som inte tar emot fjärrjobb, räknas som avslagen."""
+    av = {"pa": False, "andrad": None}
+    if not datorer.tar_fjarrjobb(dator):
+        return av
     with get_conn() as conn:
         rad = conn.execute(
-            "SELECT pa, andrad FROM fjarrjobb_brytare WHERE dator = ?", (DATOR,)
+            "SELECT pa, andrad FROM fjarrjobb_brytare WHERE dator = ?", (dator,)
         ).fetchone()
-    return {"pa": bool(rad["pa"]), "andrad": rad["andrad"]} if rad else {"pa": False, "andrad": None}
+    return {"pa": bool(rad["pa"]), "andrad": rad["andrad"]} if rad else av
 
 
-def satt_brytare(pa: bool, avbryt_pagaende: bool = False) -> dict:
-    """Läget och avbrotten sparas i samma transaktion."""
+def satt_brytare(pa: bool, avbryt_pagaende: bool = False, dator: str = DATOR) -> dict:
+    """Läget och avbrotten sparas i samma transaktion.
+
+    Kastar OkandDator för ett namn utanför registret och TarInteJobb när
+    brytaren ska slås på för en dator utan fjärrjobb.
+    """
+    rad = datorer.hamta(dator)
+    if rad is None:
+        raise OkandDator(f"Portalen känner ingen dator som heter {dator}.")
+    if not rad["tar_fjarrjobb"]:
+        if pa:
+            raise TarInteJobb(f"{dator} tar inte emot fjärrjobb och går inte att slå på.")
+        return brytare(dator)
     nu = time.time()
     with get_conn() as conn:
         conn.execute(
             "INSERT INTO fjarrjobb_brytare (dator, pa, andrad) VALUES (?, ?, ?)"
             " ON CONFLICT(dator) DO UPDATE SET pa = excluded.pa, andrad = excluded.andrad",
-            (DATOR, int(pa), nu),
+            (dator, int(pa), nu),
         )
         if avbryt_pagaende and not pa:
             conn.execute(
                 "UPDATE modelljobb SET avbryt_begard = COALESCE(avbryt_begard, ?)"
                 " WHERE klar = 0 AND json_extract(fjarr, '$.dator') = ?"
                 " AND json_extract(fjarr, '$.lage') = 'kor'",
-                (nu, DATOR),
+                (nu, dator),
             )
-    return brytare()
+    return brytare(dator)
 
 
 def begar_avbrott(uuid: str) -> bool:
@@ -110,7 +134,7 @@ def styr(uuid: str, dator: str) -> dict:
             " AND json_extract(fjarr, '$.lage') = 'vantar' LIMIT 1",
             (time.time() - KO_TYST_SEKUNDER, rad["konr"], dator),
         ).fetchone()
-    return {"avbryt": rad["avbryt_begard"] is not None, "brytare_pa": brytare()["pa"],
+    return {"avbryt": rad["avbryt_begard"] is not None, "brytare_pa": brytare(dator)["pa"],
             "forst_i_kon": fore is None}
 
 

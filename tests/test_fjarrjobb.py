@@ -75,7 +75,7 @@ class FjarrjobbRouteTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/modelljobb").json()["pagaende"][0]["fjarr"], fjarr)
 
     def test_ogiltig_fjarr_avvisas(self):
-        for fel in ({"dator": "tervo2"}, {"lage": "sover"}, {"logg": ["x"] * 31}, {"logg": ["x" * 301]},
+        for fel in ({"dator": "rasmus-laptop3"}, {"lage": "sover"}, {"logg": ["x"] * 31}, {"logg": ["x" * 301]},
                     {"resultat": "javascript:alert(1)"}, {"resultat": "file:///etc/passwd"},
                     {"gpu": {"belastning": 101}}):
             with self.subTest(fel=fel):
