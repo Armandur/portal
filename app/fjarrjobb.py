@@ -9,7 +9,7 @@ Rasmus begärt, och klienten läser det i svaret på sin nästa rapport.
 import sqlite3
 import time
 
-from app import datorer
+from app import datorer, lan
 from app.database import _ensure_column, get_conn
 
 # Gäller när en adress eller en klient inte säger vilken dator den menar.
@@ -44,6 +44,9 @@ class TarInteJobb(ValueError):
 def init_schema(conn: sqlite3.Connection) -> None:
     datorer.init_schema(conn)
     conn.executescript(_SCHEMA)
+    lan.init_schema(conn)
+    # När jobbet först stod i kö. Turordningen räknar väntetiden härifrån.
+    _ensure_column(conn, "modelljobb", "vantat_fran", "REAL")
     _ensure_column(conn, "modelljobb", "fjarr", "TEXT")
     _ensure_column(conn, "modelljobb", "avbryt_begard", "REAL")
     # Turordningen sätts en gång, när jobbet först hörs av. Starttiden duger
@@ -105,12 +108,22 @@ def begar_avbrott(uuid: str) -> bool:
     return cur.rowcount > 0
 
 
-def styr(uuid: str, dator: str) -> dict:
+def lan_efter_rapport(conn: sqlite3.Connection, uuid: str, fjarr: dict | None, klar: bool) -> dict | None:
+    """Förnyar, beviljar eller släpper jobbets lån under rapportens skrivlås."""
+    dator = (fjarr or {}).get("dator")
+    return lan.rapport(conn, uuid, fjarr, klar, brytare(dator)["pa"] if dator else False,
+                       KO_TYST_SEKUNDER, AVSLUTAT_TYST_SEKUNDER)
+
+
+def styr(uuid: str, dator: str, utlaning: dict | None = None) -> dict:
     """Det klienten ska rätta sig efter, i svaret på varje rapport."""
     with get_conn() as conn:
         rad = conn.execute(
             "SELECT avbryt_begard, konr FROM modelljobb WHERE uuid = ?", (uuid,)
         ).fetchone()
+        egen = conn.execute("SELECT fjarr FROM modelljobb WHERE uuid = ?", (uuid,)).fetchone()
+        aldre = egen["fjarr"] and '"behov"' not in egen["fjarr"]
+        lanat = aldre and not lan.aldre_far_starta(conn, dator)
         fore = conn.execute(
             "SELECT 1 FROM modelljobb WHERE klar = 0 AND senast >= ? AND konr < ?"
             " AND json_extract(fjarr, '$.dator') = ?"
@@ -118,4 +131,5 @@ def styr(uuid: str, dator: str) -> dict:
             (time.time() - KO_TYST_SEKUNDER, rad["konr"], dator),
         ).fetchone()
     return {"avbryt": rad["avbryt_begard"] is not None, "brytare_pa": brytare(dator)["pa"],
-            "forst_i_kon": fore is None}
+            "forst_i_kon": fore is None and not lanat,
+            **({"lan": utlaning} if utlaning else {})}
