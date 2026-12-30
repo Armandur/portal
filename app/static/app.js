@@ -293,8 +293,8 @@ function renderTestSessions(data) {
 function renderStadning(data) {
   const rad = document.getElementById("stadning-sammanfattning");
   const antal = data?.forslag.length || 0;
-  rad.hidden = antal === 0;
-  rad.querySelector("a").textContent = antal === 1 ? "1 städförslag" : `${antal} städförslag`;
+  rad.hidden = antal === 0 && !data?.behallda.length;
+  rad.querySelector("a").textContent = antal ? `${antal} städförslag` : "Städning";
 }
 
 const SECTIONS = [

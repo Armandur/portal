@@ -1,17 +1,22 @@
 """Routeprov för städförslag med eget register och styrt driftläge."""
 
+import asyncio
+import os
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from app import database as db
-from app import ledger, ports, stadning
+from app import ledger, modelljobb_notis, ports, stadning, stadning_process
+from app.routes import api
 from app.main import app
 
 
@@ -32,7 +37,10 @@ class StadningTest(unittest.TestCase):
         Klocka.tid = datetime(2026, 12, 30, 18, tzinfo=timezone.utc)
         self.portar = ports._ListeningPorts()
         self.enterContext(patch.object(ports, "scan_listening_ports", side_effect=lambda: self.portar))
-        self.aldersprov = self.enterContext(patch.object(stadning, "_lyssnaralder", return_value=None))
+        self.proc = katalog / "proc"
+        self.proc.mkdir()
+        (self.proc / "uptime").write_text("1000000.00 3000000.00")
+        self.enterContext(patch.object(stadning_process, "PROC", self.proc))
         self.enhetssvar = {}
         self.installerade_timers = {}
         self.docker_svar = ""
@@ -53,6 +61,8 @@ class StadningTest(unittest.TestCase):
             return "\n".join(f"{timer} disabled enabled" for timer in self.installerade_timers)
         svar = []
         for enhet in kommando[kommando.index("--") + 1:]:
+            if enhet.endswith("@.service"):
+                return None
             status, state, timer = self.enhetssvar.get(enhet, ("not-found", "inactive", ""))
             svar.append(
                 f"Id={enhet}\nNames={enhet}\n"
@@ -140,22 +150,204 @@ class StadningTest(unittest.TestCase):
         for namn in ("aktiv", "annan", "agentverkstad-synk", "planerad", "docs", "container-aktiv"):
             self.assertIsNone(db.get_service(namn)["nere_sedan"], namn)
 
+    def _process(self, pid, ppid, alder, cgroup="", args=b"/usr/bin/python3\0--token=hemlig\0"):
+        katalog = self.proc / str(pid)
+        katalog.mkdir(exist_ok=True)
+        falt = ["S", str(ppid)] + ["0"] * 17 + [str((1000000 - alder) * os.sysconf("SC_CLK_TCK"))]
+        (katalog / "stat").write_text(f"{pid} (namn med ) tecken) " + " ".join(falt))
+        (katalog / "cgroup").write_text(cgroup)
+        (katalog / "cmdline").write_bytes(args)
+
     def test_testserver_kraver_sju_dygn_med_verifierad_lyssnare_och_kan_inte_tas_bort(self):
-        self.post("testserver", 62011, pid=123, created_at="2026-01-01T01:02:03+00:00")
-        self.portar[62011] = {"pids": [123]}
-        self.aldersprov.return_value = timedelta(days=7, seconds=-1)
+        registrerad = 123
+        self.post("testserver", 62011, pid=registrerad, created_at="2026-01-01T01:02:03+00:00")
+        self.portar[62011] = {"pids": [123, 456]}
+        self._process(123, 1, 7 * 86400 + 10)
+        self._process(456, 123, 7 * 86400 - 1)
         self.assertEqual(self.lista()["forslag"], [])
-        self.aldersprov.return_value = timedelta(days=7)
+        ickegissad = "bakomliggande-enhet.service"
+        cgroup = f"0::/user.slice/user@{os.getuid()}.service/app.slice/{ickegissad}\n"
+        self._process(456, 123, 7 * 86400, cgroup)
+        self.portar[62011]["has_unidentified_listener"] = True
+        self.assertEqual(self.lista()["forslag"], [])
+        del self.portar[62011]["has_unidentified_listener"]
         post, = self.lista()["forslag"]
         self.assertEqual(post["grupp"], "testserver")
-        self.assertIn("Stoppa servern", post["stopp"])
-        self.assertEqual(post["pids"], [123])
+        self.assertEqual(post["stoppuppgifter"], [
+            {"pid": 123, "program": "python3"},
+            {"kommando": f"systemctl --user stop -- {ickegissad}"},
+        ])
+        self.assertNotIn("hemlig", str(post))
         self.assertEqual(self.andra("ta-bort", post).status_code, 409)
         self.assertEqual(self.andra("behall", post).status_code, 200)
         self.assertIsNotNone(db.get_service("testserver"))
-        self.portar[62011] = {"pids": [456]}
+        self.portar[62011] = {"pids": [999]}
+        self._process(999, 1, 7 * 86400 + 5)
         self.assertEqual(self.lista()["forslag"], [])
         self.assertIsNone(db.get_service("testserver")["nere_sedan"])
+
+    def test_registreringen_maste_ocksa_vara_sju_dygn_gammal(self):
+        self._process(123, 1, 8 * 86400)
+        self.portar[62010] = {"pids": [123]}
+        self.post("ny-post", 62010, created_at=(Klocka.tid - timedelta(days=6)).isoformat())
+        self.assertEqual(self.lista()["forslag"], [])
+        self.dygn(1)
+        self.assertEqual(self.lista()["forslag"][0]["name"], "ny-post")
+
+    def test_riktig_procfs_stat(self):
+        rot = Path("/proc")
+        with patch.object(stadning_process, "PROC", rot):
+            start = float((rot / "uptime").read_text().split()[0])
+            alder = stadning_process.lyssnaralder({"pids": [os.getpid()]}, start, os.getppid())
+        self.assertGreaterEqual(alder.total_seconds(), 0)
+        self.assertLess(alder.total_seconds(), start)
+
+    def test_behallen_testserver_foreslas_efter_nedtid(self):
+        self._process(123, 1, 8 * 86400)
+        self.portar[62012] = {"pids": [123]}
+        self.post("live", 62012, created_at="2025-01-01T00:00:00")
+        post, = self.lista()["forslag"]
+        self.assertEqual(self.andra("behall", post).status_code, 200)
+        self.assertEqual(self.lista()["behallda"][0]["grupp"], "testserver")
+        self.portar.clear()
+        self.assertEqual(self.lista()["forslag"], [])
+        self.dygn(7)
+        self.assertEqual(self.lista()["forslag"][0]["grupp"], "dod")
+        self.assertEqual(self.lista()["behallda"], [])
+        self.assertEqual(self.andra("behall", post).status_code, 409)
+
+    def test_mallenhet_far_inte_blockera_ovriga_forslag(self):
+        self.post("mall", None, kind="systemd", unit="exempel@.service")
+        self.post("saknas", None, kind="systemd", unit="saknas.service")
+        svar = self.lista()
+        self.assertIsNone(svar["fel"])
+        self.assertEqual([post["name"] for post in svar["forslag"]], ["saknas"])
+
+    def test_lyssnande_port_skyddar_docker_och_saknad_systemd(self):
+        for kind, port in (("docker", 62014), ("systemd", 62015)):
+            self.post(kind, port, kind=kind, unit="saknas.service")
+            self.portar[port] = {"pids": []}
+        self.assertEqual(self.lista()["forslag"], [])
+        self.assertTrue(all(post["nere_sedan"] is None for post in db.list_services()))
+        self.portar.clear()
+        self.assertEqual(len(self.lista()["forslag"]), 2)
+
+    def test_upptackt_raknas_fran_nar_enheten_forsvann(self):
+        self.post("enhet", None, kind="systemd", unit="prov.service")
+        self.enhetssvar["prov.service"] = ("loaded", "inactive", "")
+        self.lista()
+        self.dygn(3)
+        del self.enhetssvar["prov.service"]
+        post, = self.lista()["forslag"]
+        self.assertEqual(post["upptackt"], "i dag")
+        self.assertNotIn("tid", post)
+        self.dygn(1)
+        self.assertEqual(self.lista()["forslag"][0]["upptackt"], "2027-01-02")
+
+    def test_api_doljer_interna_stadfalt(self):
+        self.post("publik", 62016)
+        self.lista()
+        self.enterContext(patch.object(api, "scan_listening_ports", return_value=self.portar))
+        publikt = [
+            self.client.get("/api/services/publik").json(),
+            self.client.get("/api/services").json()[0],
+            self.client.get("/api/ports").json()["services"][0],
+        ]
+        for post in publikt:
+            self.assertEqual(post["name"], "publik")
+            self.assertFalse({"nere_sedan", "stadning_saknas_sedan", "stadning_behall", "stadning_version"} & post.keys())
+
+    def test_ingen_skrivlasning_vid_oforandrad_get(self):
+        self.post("nere", 62017)
+        self.lista()
+        med_timeout = db.get_conn
+
+        def anslut():
+            conn = med_timeout()
+            conn.execute("PRAGMA busy_timeout = 0")
+            return conn
+
+        with closing(anslut()) as annan, annan, patch.object(db, "get_conn", side_effect=anslut):
+            annan.execute("BEGIN IMMEDIATE")
+            self.assertEqual(self.lista()["forslag"], [])
+
+    def test_atgard_laser_drift_utan_skrivlas_och_jamfor_versioner_i_laset(self):
+        self.post("samtidigt", None, kind="systemd", unit="gammal.service")
+        post, = self.lista()["forslag"]
+        original_anslut = db.get_conn
+        faser = []
+
+        def konkurrerande_skrivare():
+            with closing(original_anslut()) as annan, annan:
+                annan.execute("PRAGMA busy_timeout = 0")
+                annan.execute("BEGIN IMMEDIATE")
+
+        def systemprov(*kommando):
+            konkurrerande_skrivare()
+            faser.append(kommando[0])
+            return self._svar(*kommando)
+
+        def portprov():
+            konkurrerande_skrivare()
+            faser.append("ss")
+            db.update_service("samtidigt", {"unit": "ny.service"})
+            return self.portar
+
+        def anslut():
+            conn = original_anslut()
+
+            def sql(rad):
+                if rad == "SELECT * FROM services ORDER BY name":
+                    try:
+                        konkurrerande_skrivare()
+                    except sqlite3.OperationalError as exc:
+                        faser.append(str(exc))
+                    else:
+                        faser.append("olåst registerläsning")
+
+            conn.set_trace_callback(sql)
+            return conn
+
+        with (
+            patch.object(stadning, "_kor", side_effect=systemprov),
+            patch.object(ports, "scan_listening_ports", side_effect=portprov),
+            patch.object(db, "get_conn", side_effect=anslut),
+        ):
+            self.assertEqual(self.andra("ta-bort", post).status_code, 409)
+        self.assertEqual(faser, ["systemctl", "systemctl", "docker", "ss", "database is locked"])
+        self.assertEqual(db.get_service("samtidigt")["unit"], "ny.service")
+
+    def test_lifespan_vakten_overlever_fel_och_sparar_utan_sidbesok(self):
+        self.post("bakgrund", 62018)
+        klar = Event()
+        riktig_granska = stadning.granska
+        antal = 0
+
+        async def minut(sekunder):
+            await asyncio.sleep(0)
+            self.assertEqual(sekunder, 60)
+            if klar.is_set():
+                await asyncio.Future()
+
+        def granska():
+            nonlocal antal
+            antal += 1
+            if antal == 1:
+                raise RuntimeError("provfel")
+            riktig_granska()
+            klar.set()
+
+        with (
+            patch.object(stadning, "asyncio", SimpleNamespace(sleep=minut, to_thread=asyncio.to_thread)),
+            patch.object(stadning, "granska", side_effect=granska),
+            patch.object(modelljobb_notis, "starta_vakt"),
+            self.assertLogs(stadning.logger, level="ERROR") as logg,
+            TestClient(app),
+        ):
+            self.assertTrue(klar.wait(2), "Vakten sparade inget driftläge")
+            self.assertEqual(db.get_service("bakgrund")["nere_sedan"], Klocka.tid.isoformat())
+        self.assertEqual(antal, 2)
+        self.assertIn("provfel", logg.output[0])
 
     def test_opalitlig_avlasning_doljer_forslag_och_nekar_andringar(self):
         self.post("saknas", 62030, kind="systemd", unit="saknas.service")
@@ -235,6 +427,7 @@ class StadningTest(unittest.TestCase):
     def test_additiv_migrering_av_schema_fore_stadning(self):
         with closing(sqlite3.connect(db.DB_PATH)) as conn, conn:
             conn.execute("ALTER TABLE services DROP COLUMN nere_sedan")
+            conn.execute("ALTER TABLE services DROP COLUMN stadning_saknas_sedan")
             conn.execute("ALTER TABLE services DROP COLUMN stadning_behall")
             conn.execute("ALTER TABLE services DROP COLUMN stadning_version")
             conn.execute(

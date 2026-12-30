@@ -26,6 +26,7 @@ class Postversion(BaseModel):
     name: str
     id: int
     version: str
+    grupp: Literal["dod", "testserver"] | None = None
 
 
 class Andring(BaseModel):
@@ -45,7 +46,7 @@ def lista():
 
 @router.post("/api/stadning", dependencies=[Depends(_eget_ursprung)])
 def andra(body: Andring):
-    valda = tuple((p.name, p.id, p.version) for p in body.poster)
+    valda = tuple(((p.name, p.id, p.version), p.grupp) for p in body.poster)
     svar = stadning.granska(body.atgard, valda)
     kod = 200
     if svar["fel"] == stadning.OTILLGANGLIGT:

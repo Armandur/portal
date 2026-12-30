@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS services (
     created_at TEXT,
     updated_at TEXT,
     nere_sedan TEXT,
+    stadning_saknas_sedan TEXT,
     stadning_behall INTEGER NOT NULL DEFAULT 0,
     stadning_version TEXT
 );
@@ -188,6 +189,7 @@ def init_db() -> None:
         # JSON-lista med extra länkar [{label, url_path}] på tjänstens egen port
         _ensure_column(conn, "services", "extra_links", "TEXT")
         _ensure_column(conn, "services", "nere_sedan", "TEXT")
+        _ensure_column(conn, "services", "stadning_saknas_sedan", "TEXT")
         _ensure_column(conn, "services", "stadning_behall", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "services", "stadning_version", "TEXT")
         if conn.execute("SELECT 1 FROM services WHERE stadning_version IS NULL").fetchone():
@@ -295,12 +297,15 @@ def update_service(name: str, fields: dict) -> dict | None:
     identity = {k: v for k, v in updates.items() if k in {"port", "pid", "kind", "unit"}}
     changed = " OR ".join(f"{k} IS NOT ?" for k in identity)
     if changed:
-        set_clause += f", nere_sedan = CASE WHEN {changed} THEN NULL ELSE nere_sedan END"
+        set_clause += (
+            f", nere_sedan = CASE WHEN {changed} THEN NULL ELSE nere_sedan END"
+            f", stadning_saknas_sedan = CASE WHEN {changed} THEN NULL ELSE stadning_saknas_sedan END"
+        )
     conn = get_conn()
     try:
         cur = conn.execute(
             f"UPDATE services SET {set_clause} WHERE name = ?",
-            (*updates.values(), *identity.values(), name),
+            (*updates.values(), *identity.values(), *identity.values(), name),
         )
         conn.commit()
         if cur.rowcount == 0:

@@ -1,3 +1,7 @@
+html:has(.stadning) {
+  overflow-anchor: none;
+}
+
 .stadning [hidden] {
   display: none;
 }
@@ -58,11 +62,11 @@
 }
 
 html:has(#stadning-atgarder:not([hidden])) {
-  scroll-padding-bottom: 5rem;
+  scroll-padding-bottom: 8rem;
 }
 
 .stadning:has(#stadning-atgarder:not([hidden])) {
-  padding-bottom: 5rem;
+  padding-bottom: 8rem;
 }
 
 #stadning-atgarder {
@@ -77,22 +81,33 @@ html:has(#stadning-atgarder:not([hidden])) {
   box-shadow: var(--pico-card-box-shadow);
 }
 
-#stadning-besked:not(:empty) {
-  position: sticky;
-  bottom: 0.75rem;
-  padding: 0.55rem;
-  background: var(--pico-card-background-color);
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: var(--pico-border-radius);
+#stadning-meddelande:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.7rem;
 }
 
-.stadning:has(#stadning-atgarder:not([hidden])) #stadning-besked {
-  bottom: 5rem;
+#stadning-besked {
+  margin: 0;
+  flex: 1 1 14rem;
+}
+
+#stadning-meddelande:not([hidden]) + #ta-bort-markerade:not([hidden]) {
+  margin-top: 0.4rem;
+}
+
+.stadning-nav a, #stadning-sammanfattning a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 #stadning-dialog-poster {
-  max-block-size: min(12rem, 32vh);
+  max-block-size: min(14rem, 30vh);
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
 }

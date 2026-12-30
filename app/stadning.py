@@ -2,15 +2,13 @@
 
 import asyncio
 import logging
-import os
-import sqlite3
 import subprocess
+import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from threading import Lock
 
-from app import database, ports
+from app import database, ports, stadning_process
 from app.ledger import write_ledger
 from app.supervisor import valid_systemd_unit
 
@@ -19,6 +17,8 @@ GRANS = timedelta(days=7)
 OTILLGANGLIGT = "Portalen kunde inte kontrollera driftläget. Försök igen om en stund."
 ANDRAT = "Driftläget eller registret har ändrats. Kontrollera listan och försök igen."
 _las = Lock()
+_OBSERVATION = ("nere_sedan", "stadning_saknas_sedan", "stadning_behall")
+_BEHALL = {"dod": 1, "testserver": 2}
 
 
 def _kor(*kommando: str) -> str | None:
@@ -37,6 +37,7 @@ def _systemd(poster: list[dict]) -> dict | None:
     enheter = sorted({
         post["unit"] for post in poster
         if post["kind"] != "docker" and valid_systemd_unit(post["unit"])
+        and not post["unit"].endswith("@.service")
     })
     if not enheter:
         return {} if _kor("systemctl", "--user", "show", "-p", "SystemState") else None
@@ -108,20 +109,6 @@ def _tidstext(tid: timedelta) -> str:
     return "i mindre än en timme"
 
 
-def _lyssnaralder(portlage: dict, uptime: float) -> timedelta | None:
-    pids = portlage.get("pids", [])
-    if not pids or portlage.get("has_unidentified_listener"):
-        return None
-    try:
-        starter = [
-            int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
-            for pid in pids
-        ]
-    except (OSError, ValueError, IndexError):
-        return None
-    return timedelta(seconds=uptime - max(starter) / os.sysconf("SC_CLK_TCK"))
-
-
 def _systemdlage(post: dict, portlage: dict | None, enhet: dict) -> tuple[str, str] | None:
     if post["unit"] and enhet.get("LoadState") == "not-found" and portlage is None:
         return "saknas", "Systemd-enheten saknas."
@@ -169,34 +156,37 @@ def _lage(post: dict, portar: dict, enheter: dict, containrar: dict) -> tuple[st
         return None
     if portlage is None:
         return "nere", "Ingen process lyssnar på porten."
-    if post["kind"] == "ephemeral" and ports.service_status(post, portar) == "up":
+    if post["kind"] == "ephemeral":
         return "testserver", "Servern lyssnar på porten."
     return None
 
 
 def _forslag(post: dict, now: datetime, lage: tuple | None, portlage: dict | None, uptime: float):
     if lage is None:
-        return None, None
+        return None, None, None
     grupp, skal = lage
     if grupp == "testserver":
-        alder = _lyssnaralder(portlage, uptime)
+        alder = stadning_process.lyssnaralder(portlage, uptime, post["pid"])
         skapad = _tidpunkt(post["created_at"])
         if alder is None or skapad is None:
-            return None, None
+            return None, None, None
         tid = min(alder, now - skapad)
         if tid < GRANS:
-            return None, None
-        forslag = {
+            return None, None, None
+        return None, None, {
             "grupp": grupp, "skal": skal, "tid": _tidstext(tid),
-            "stopp": "Stoppa servern i terminalen eller via enheten som startade den. "
-                     "Kontrollera processens ägare före ett manuellt stopp.",
-            "pids": portlage["pids"],
+            "stoppuppgifter": stadning_process.stoppuppgifter(portlage["pids"]),
         }
-        return None, forslag
     sedan = _tidpunkt(post["nere_sedan"]) or now
-    if grupp == "nere" and now - sedan < GRANS:
-        return sedan.isoformat(), None
-    return sedan.isoformat(), {"grupp": "dod", "skal": skal, "tid": _tidstext(now - sedan)}
+    if grupp == "saknas":
+        saknas = _tidpunkt(post["stadning_saknas_sedan"]) or now
+        dag = ("i dag" if saknas.astimezone().date() == now.astimezone().date()
+               else saknas.astimezone().date().isoformat())
+        return sedan.isoformat(), saknas.isoformat(), {
+            "grupp": "dod", "skal": skal, "upptackt": dag,
+        }
+    forslag = {"grupp": "dod", "skal": skal, "tid": _tidstext(now - sedan)}
+    return sedan.isoformat(), None, forslag if now - sedan >= GRANS else None
 
 
 def _version(post: dict) -> tuple:
@@ -206,83 +196,105 @@ def _version(post: dict) -> tuple:
 def _bedom(poster, portar, enheter, containrar):
     now = datetime.now(timezone.utc)
     try:
-        uptime = float(Path("/proc/uptime").read_text().split()[0])
+        uptime = float((stadning_process.PROC / "uptime").read_text().split()[0])
     except (OSError, ValueError, IndexError):
         uptime = 0
-    return {
-        post["id"]: _forslag(
+    beslut = {}
+    for post in poster:
+        sedan, saknas, forslag = _forslag(
             post, now, _lage(post, portar, enheter, containrar), portar.get(post["port"]), uptime,
         )
-        for post in poster
-    }
+        behall = post["stadning_behall"]
+        if (behall == _BEHALL["testserver"] and sedan is not None or
+                behall == _BEHALL["dod"] and sedan is None):
+            behall = 0
+        beslut[_version(post)] = (sedan, saknas, behall, forslag)
+    return beslut
+
+
+def _observation(post):
+    return tuple(post[falt] for falt in _OBSERVATION)
+
+
+def _resultat(poster, beslut):
+    resultat = {}
+    for post in poster:
+        version = _version(post)
+        if version not in beslut:
+            continue
+        _, _, behall, forslag = beslut[version]
+        if forslag or behall:
+            resultat[version] = {
+                "name": post["name"], "id": post["id"], "version": post["stadning_version"],
+                "project": post["project"], "port": post["port"],
+                "behall": bool(behall), **(forslag or {}),
+            }
+    return resultat
+
+
+def _andra(conn, atgard, val, resultat):
+    for version, grupp in val:
+        post = resultat.get(version)
+        if post is None or post["behall"] != (atgard == "angra"):
+            return ANDRAT
+        if atgard == "ta-bort" and post["grupp"] != "dod":
+            return ANDRAT
+        if atgard == "behall" and post["grupp"] != grupp:
+            return ANDRAT
+    for version, _ in val:
+        if atgard == "ta-bort":
+            conn.execute("DELETE FROM services WHERE id = ?", (version[1],))
+            del resultat[version]
+        else:
+            post = resultat[version]
+            behall = _BEHALL[post["grupp"]] if atgard == "behall" else 0
+            conn.execute("UPDATE services SET stadning_behall = ? WHERE id = ?", (behall, version[1]))
+            post["behall"] = bool(behall)
+    return None
 
 
 def granska(atgard: str | None = None, valda: tuple = ()) -> dict:
-    with _las, closing(database.get_conn()) as conn, conn:
-        # Lås registret inför en åtgärd så driftprovet och ändringen gäller samma poster.
-        if atgard:
-            conn.execute("BEGIN IMMEDIATE")
-        poster = database.list_services()
+    with _las:
+        poster = sorted(database.list_services(), key=lambda post: post["name"])
         enheter = _systemd(poster)
         containrar = _docker() if enheter is not None else None
+        # Läs portarna sist så borttagningen använder ett färskt driftläge.
         portar = ports.scan_listening_ports() if containrar is not None else None
         if portar is None or not getattr(portar, "reliable", True):
             return {"forslag": [], "behallda": [], "fel": OTILLGANGLIGT}
+        skannad = time.monotonic()
         beslut = _bedom(poster, portar, enheter, containrar)
-        versioner = {_version(post) for post in poster}
-        if not atgard:
-            conn.execute("BEGIN IMMEDIATE")
-        resultat = _spara_observationer(conn, beslut, versioner)
-        val = set(valda)
-        giltiga = {
-            version for version, post in resultat
-            if (post["behall"] if atgard == "angra" else
-                not post["behall"] and (atgard != "ta-bort" or post["grupp"] == "dod"))
-        }
-        fel = ANDRAT if val - giltiga else None
-        if atgard and not fel:
-            if atgard == "ta-bort":
-                conn.executemany("DELETE FROM services WHERE id = ?", [(v[1],) for v in val])
-            else:
-                conn.executemany(
-                    "UPDATE services SET stadning_behall = ? WHERE id = ?",
-                    [(int(atgard == "behall"), v[1]) for v in val],
-                )
-                for version, post in resultat:
-                    if version in val:
-                        post["behall"] = atgard == "behall"
-        conn.commit()
+        resultat = _resultat(poster, beslut)
+        fel = None
+        if atgard or any(beslut[_version(post)][:3] != _observation(post) for post in poster):
+            with closing(database.get_conn()) as conn, conn:
+                conn.execute("BEGIN IMMEDIATE")
+                aktuella = [dict(rad) for rad in conn.execute("SELECT * FROM services ORDER BY name")]
+                resultat = _resultat(aktuella, beslut)
+                if atgard == "ta-bort" and time.monotonic() - skannad > 1:
+                    # Ett upptaget register kan ha fördröjt skrivlåset.
+                    fel = ANDRAT
+                else:
+                    for post in aktuella:
+                        observation = beslut.get(_version(post))
+                        if observation and observation[:3] != _observation(post):
+                            conn.execute(
+                                "UPDATE services SET nere_sedan = ?, stadning_saknas_sedan = ?, "
+                                "stadning_behall = ? WHERE id = ?", (*observation[:3], post["id"]),
+                            )
+                    if atgard:
+                        fel = _andra(conn, atgard, dict(valda).items(), resultat)
         if atgard == "ta-bort" and not fel:
             try:
                 write_ledger()
             except OSError:
                 logger.exception("Kunde inte uppdatera liggaren efter städning.")
                 fel = "Portalen tog bort posterna men kunde inte uppdatera liggaren."
-            resultat = [(version, post) for version, post in resultat if version not in val]
     return {
-        "forslag": [post for _, post in resultat if not post["behall"] and "grupp" in post],
-        "behallda": [post for _, post in resultat if post["behall"]],
+        "forslag": [post for post in resultat.values() if not post["behall"] and "grupp" in post],
+        "behallda": [post for post in resultat.values() if post["behall"]],
         "fel": fel,
     }
-
-
-def _spara_observationer(conn, beslut, versioner):
-    resultat = []
-    for rad in conn.execute("SELECT * FROM services ORDER BY name").fetchall():
-        post = dict(rad)
-        version = _version(post)
-        if version not in versioner:
-            continue
-        sedan, forslag = beslut[post["id"]]
-        if sedan != post["nere_sedan"]:
-            conn.execute("UPDATE services SET nere_sedan = ? WHERE id = ?", (sedan, post["id"]))
-        if forslag or post["stadning_behall"]:
-            resultat.append((version, {
-                "name": post["name"], "id": post["id"], "version": post["stadning_version"],
-                "project": post["project"], "port": post["port"],
-                "behall": bool(post["stadning_behall"]), **(forslag or {}),
-            }))
-    return resultat
 
 
 async def folj_driftlaget() -> None:
@@ -290,5 +302,5 @@ async def folj_driftlaget() -> None:
         await asyncio.sleep(60)
         try:
             await asyncio.to_thread(granska)
-        except sqlite3.Error:
+        except Exception:
             logger.exception("Kunde inte spara driftläget för städförslag.")
