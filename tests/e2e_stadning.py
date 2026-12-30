@@ -15,6 +15,7 @@ class Provposter:
         self.base = base
         self.db = db.as_uri()
         self.request = request
+        self.provid = uuid4().hex[:8]
         self.namn = []
         portal = self.hamta("portal")
         assert portal and portal["port"] == urlsplit(base).port, "Provdatabasen tillhör en annan server"
@@ -26,7 +27,7 @@ class Provposter:
             return conn.execute("SELECT * FROM services WHERE name = ?", (namn,)).fetchone()
 
     def skapa(self, suffix):
-        namn = f"aaa-stadprov-{uuid4().hex[:8]}-{suffix}"
+        namn = f"aaa-stadprov-{self.provid}-{suffix}"
         svar = self.request.post(self.base + "/api/services", data={
             "name": namn, "project": "Städprov", "kind": "systemd", "unit": namn + ".service",
         })
@@ -129,7 +130,7 @@ def kontrollera(page, prov, bilder: Path, bredd, tema):
 
 
 def fler_floden(page, prov, bilder, bredd, tema):
-    nya = [prov.skapa(str(index)) for index in range(12)]
+    nya = [prov.skapa(f"{index:02d}") for index in range(12)]
     page.reload()
     expect(post(page, nya[-1])).to_be_visible()
     for namn in nya:

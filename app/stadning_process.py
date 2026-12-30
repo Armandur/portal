@@ -100,7 +100,7 @@ def _egen_enhet(post: dict, poster: list[dict], portar: dict, enheter: dict) -> 
     portalens = _cgroup("self")
     if enhet == "portal.service" or portalens == cgroup or portalens.startswith(cgroup + "/"):
         return None
-    if systemd_active_cgroup(enhet) != cgroup:
+    if systemd_active_cgroup(enhet, utan_stoppberoenden=True) != cgroup:
         return None
 
     medlemmar = _cgroup_pid(CGROUP / cgroup.lstrip("/"))

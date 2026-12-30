@@ -100,7 +100,7 @@ function rad(post, valda) {
     uppgifter.append(stopp);
   }
   if (post.stoppuppgifter?.some(uppgift => !uppgift.kommando)) {
-    uppgifter.append(element("p", "Servern kan dela tjänst med annat. Stoppa bara serverns egen process."));
+    uppgifter.append(element("p", "Portalen har inget säkert stoppkommando. Kontrollera vem som äger processen och stoppa bara den."));
   }
   innehall.append(uppgifter);
   const knappar = element("div", "");

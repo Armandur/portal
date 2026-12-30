@@ -412,12 +412,55 @@ class StadningTest(unittest.TestCase):
     def test_borttagning_nekar_nar_driftprovet_ar_mer_an_en_sekund_gammalt(self):
         self.post("sen", None, kind="systemd", unit="sen.service")
         post, = self.lista()["forslag"]
-        with patch.object(stadning, "time", SimpleNamespace(monotonic=iter((10.0, 11.001)).__next__)):
-            self.assertEqual(self.andra("ta-bort", post).status_code, 409)
-        self.assertIsNotNone(db.get_service("sen"))
-        with patch.object(stadning, "time", SimpleNamespace(monotonic=iter((10.0, 11.0)).__next__)):
-            self.assertEqual(self.andra("ta-bort", post).status_code, 200)
+        anslut = db.get_conn
+        for vantan, status in ((1.001, 409), (1.0, 200)):
+            with self.subTest(vantan=vantan):
+                tid = 10.0
+
+                def skrivlas(sql):
+                    nonlocal tid
+                    if sql == "BEGIN IMMEDIATE":
+                        tid += vantan
+
+                def anslut_med_vantan():
+                    conn = anslut()
+                    conn.set_trace_callback(skrivlas)
+                    return conn
+
+                with (
+                    patch.object(db, "get_conn", side_effect=anslut_med_vantan),
+                    patch.object(stadning, "time", SimpleNamespace(monotonic=lambda: tid)),
+                ):
+                    self.assertEqual(self.andra("ta-bort", post).status_code, status)
+                self.assertEqual(db.get_service("sen") is None, status == 200)
         self.assertIsNone(db.get_service("sen"))
+
+    def test_troga_stoppuppgifter_nar_borttagningen_redan_ar_klar(self):
+        self.post("dod", None, kind="systemd", unit="dod.service")
+        for namn, port, pid in (("visas", 62072, 72), ("behallen", 62073, 73)):
+            self.post(namn, port, pid=pid, created_at="2025-01-01T00:00:00")
+            self._process(pid, 1, 8 * 86400)
+            self.portar[port] = {"pids": [pid]}
+        forslag = {post["name"]: post for post in self.lista()["forslag"]}
+        self.assertEqual(self.andra("behall", forslag["behallen"]).status_code, 200)
+        tid = 10.0
+        lassvar = []
+
+        def troga_uppgifter(post, *_):
+            nonlocal tid
+            tid += 2
+            lassvar.append((post["name"], db.get_service("dod") is None))
+            return [{"pid": post["pid"], "program": "server"}]
+
+        with (
+            patch.object(stadning, "time", SimpleNamespace(monotonic=lambda: tid)),
+            patch.object(stadning_process, "stoppuppgifter", side_effect=troga_uppgifter),
+        ):
+            svar = self.andra("ta-bort", forslag["dod"])
+        self.assertEqual(svar.status_code, 200)
+        self.assertEqual(lassvar, [("visas", True)])
+        self.assertEqual(svar.json()["forslag"][0]["stoppuppgifter"], [{"pid": 72, "program": "server"}])
+        self.assertNotIn("stoppuppgifter", svar.json()["behallda"][0])
 
     def test_andrad_post_avvisas_aven_om_den_fortfarande_ar_ett_forslag(self):
         self.enterContext(patch.object(db, "now_iso", return_value=Klocka.tid.isoformat()))

@@ -4,9 +4,11 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app import stadning_process as process
+from app import supervisor
 
 
 class StoppTest(unittest.TestCase):
@@ -20,14 +22,24 @@ class StoppTest(unittest.TestCase):
         self.portar = {6110: {"pids": [200]}}
         self.enhetsnamn = "provserver.service"
         self.cgroup = f"/user.slice/user@{os.getuid()}.service/app.slice/{self.enhetsnamn}"
-        self.manager = self.enterContext(
-            patch.object(process, "systemd_active_cgroup", side_effect=lambda enhet: self.cgroup),
-        )
+        self.stoppberoenden = {"RequiredBy": "", "BoundBy": "", "ConsistsOf": ""}
+        self.manager = self.enterContext(patch.object(supervisor.subprocess, "run", side_effect=self._visa_enhet))
         self._cgroup("self", self.cgroup + "-annan.scope")
         self._process(100, 1)
         self._process(200, 100, port=6110, under="/barn")
         self._medlemmar(self.cgroup, "100\n")
         self._medlemmar(self.cgroup + "/barn", "200\n")
+
+    def _visa_enhet(self, kommando, **kwargs):
+        self.assertEqual(kommando[:4], ["systemctl", "--user", "show", "--all"])
+        self.assertEqual(kommando[-2:], ["--", self.enhetsnamn])
+        egenskaper = {
+            "LoadState": "loaded", "ActiveState": "active", "ControlGroup": self.cgroup,
+            "ExecStop": "/bin/prov", "WantedBy": "default.target", **self.stoppberoenden,
+        }
+        valda = kommando[4].removeprefix("--property=").split(",")
+        stdout = "\n".join(f"{fält}={egenskaper[fält]}" for fält in valda if fält in egenskaper)
+        return SimpleNamespace(returncode=0, stdout=stdout)
 
     def _cgroup(self, pid, cgroup):
         katalog = self.proc / str(pid)
@@ -71,7 +83,28 @@ class StoppTest(unittest.TestCase):
         self._process(300, 200, under="/barn")
         self._medlemmar(self.cgroup + "/barn", "200\n300\n")
         self.assertEqual(self._stopp(), [{"kommando": "systemctl --user stop -- provserver.service"}])
-        self.manager.assert_called_once_with("provserver.service")
+        self.manager.assert_called_once()
+
+    def test_stoppberoenden_stoppar_kommandot(self):
+        for egenskap in self.stoppberoenden:
+            with self.subTest(egenskap=egenskap):
+                self.stoppberoenden[egenskap] = "annan.service"
+                try:
+                    self._bara_pid()
+                finally:
+                    self.stoppberoenden[egenskap] = ""
+
+    def test_oläsbara_stoppberoenden_stoppar_kommandot(self):
+        for egenskap in tuple(self.stoppberoenden):
+            with self.subTest(egenskap=egenskap):
+                del self.stoppberoenden[egenskap]
+                try:
+                    self._bara_pid()
+                finally:
+                    self.stoppberoenden[egenskap] = ""
+        self.manager.side_effect = None
+        self.manager.return_value = SimpleNamespace(returncode=1, stdout="")
+        self._bara_pid()
 
     def test_syskon_i_undergrupp_stoppar_kommandot(self):
         self._cgroup(200, self.cgroup)
@@ -125,5 +158,5 @@ class StoppTest(unittest.TestCase):
                     dold.rename(fil)
 
     def test_avvikande_cgroup_fran_systemd_stoppar_kommandot(self):
-        self.manager.side_effect = lambda _: self.cgroup + "-annan"
+        self.stoppberoenden["ControlGroup"] = self.cgroup + "-annan"
         self._bara_pid()

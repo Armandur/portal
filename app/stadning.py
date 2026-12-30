@@ -203,8 +203,6 @@ def _bedom(poster, portar, enheter, containrar):
         sedan, saknas, forslag = _forslag(
             post, now, _lage(post, portar, enheter, containrar), portar.get(post["port"]), uptime,
         )
-        if forslag and forslag["grupp"] == "testserver":
-            forslag["stoppuppgifter"] = stadning_process.stoppuppgifter(post, poster, portar, enheter)
         behall = post["stadning_behall"]
         if (behall == _BEHALL["testserver"] and sedan is not None or
                 behall == _BEHALL["dod"] and sedan is None):
@@ -270,13 +268,13 @@ def granska(atgard: str | None = None, valda: tuple = ()) -> dict:
         if atgard or any(beslut[_version(post)][:3] != _observation(post) for post in poster):
             with closing(database.get_conn()) as conn, conn:
                 conn.execute("BEGIN IMMEDIATE")
-                aktuella = [dict(rad) for rad in conn.execute("SELECT * FROM services ORDER BY name")]
-                resultat = _resultat(aktuella, beslut)
+                poster = [dict(rad) for rad in conn.execute("SELECT * FROM services ORDER BY name")]
+                resultat = _resultat(poster, beslut)
                 if atgard == "ta-bort" and time.monotonic() - skannad > 1:
                     # Ett upptaget register kan ha fördröjt skrivlåset.
                     fel = ANDRAT
                 else:
-                    for post in aktuella:
+                    for post in poster:
                         observation = beslut.get(_version(post))
                         if observation and observation[:3] != _observation(post):
                             conn.execute(
@@ -291,8 +289,15 @@ def granska(atgard: str | None = None, valda: tuple = ()) -> dict:
             except OSError:
                 logger.exception("Kunde inte uppdatera liggaren efter städning.")
                 fel = "Portalen tog bort posterna men kunde inte uppdatera liggaren."
+    forslag = [post for post in resultat.values() if not post["behall"] and "grupp" in post]
+    original = {post["id"]: post for post in poster}
+    for post in forslag:
+        if post["grupp"] == "testserver":
+            post["stoppuppgifter"] = stadning_process.stoppuppgifter(
+                original[post["id"]], poster, portar, enheter,
+            )
     return {
-        "forslag": [post for post in resultat.values() if not post["behall"] and "grupp" in post],
+        "forslag": forslag,
         "behallda": [post for post in resultat.values() if post["behall"]],
         "fel": fel,
     }
