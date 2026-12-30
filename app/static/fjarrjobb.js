@@ -32,7 +32,7 @@ function fjLan(j) {
   if (!j.fjarr || fjSlutat(j)) return null;
   const lan = dkDator(j.fjarr.dator)?.lan;
   if (!lan) return null;
-  const mitt = lan.lantagare.find((x) => x.uuid === j.uuid);
+  const mitt = fjMitt(j);
   if (mitt) return `lånar ${fjResurser(mitt)}`;
   if (!fjVantar(j)) return j.fjarr.behov ? null : "räknas som hela utrymmet, äldre klient";
   return j.fjarr.behov ? `behöver ${fjResurser(j.fjarr.behov)}` : null;
@@ -40,7 +40,17 @@ function fjLan(j) {
 
 // ---- Delar av ett jobbkort, anropade från mjJobbNod ----
 
+const fjDatorer = (j) => (j.fjarr.kan?.length ? j.fjarr.kan.join(" eller ") : j.fjarr.dator);
+const fjMitt = (j) => dkDator(j.fjarr.dator)?.lan?.lantagare.find((x) => x.uuid === j.uuid);
+
+// Varför portalen valde datorn, för jobb som kunde köra på flera.
+function fjSkal(j) {
+  return j.fjarr.skal ? mjEl("p", "ep-meta muted", `Vald dator, ${j.fjarr.skal}`) : null;
+}
+
 function fjPlats(j) {
+  // Ett väntande jobb är inte bundet till en dator förrän det får sitt lån.
+  if (fjVantar(j) && j.fjarr.kan?.length > 1 && !fjMitt(j)) return `väntar på ${fjDatorer(j)}`;
   const verb = fjVantar(j) ? "ska köras" : !fjSlutat(j) ? "körs"
     : j.fjarr.lage === "vantar" ? "hann inte köras" : "kördes";
   return `${verb} på ${j.fjarr.dator}`;
@@ -59,12 +69,15 @@ function fjBadge(j) {
   return mjEl("span", `badge ${klass}`, text);
 }
 
-function fjKo(jobb, dator) {
-  return jobb.filter((j) => fjVantar(j) && j.fjarr.dator === dator).sort((a, b) => a.konr - b.konr);
+// Väntande jobb som vill ha någon av samma datorer, i turordning.
+function fjKo(jobb, j) {
+  const mina = new Set(j.fjarr.kan?.length ? j.fjarr.kan : [j.fjarr.dator]);
+  return jobb.filter((x) => fjVantar(x) && (x.fjarr.kan?.length ? x.fjarr.kan : [x.fjarr.dator])
+    .some((d) => mina.has(d))).sort((a, b) => a.konr - b.konr);
 }
 
 function fjOrsak(j) {
-  const fore = fjKo(mjJobb.pagaende, j.fjarr.dator).filter((x) => !x.tyst && x.konr < j.konr).length;
+  const fore = fjKo(mjJobb.pagaende, j).filter((x) => !x.tyst && x.konr < j.konr).length;
   const dator = dkDator(j.fjarr.dator);
   const orsak = j.fjarr.vantar_pa
     || (dator?.brytare && !dator.brytare.pa ? `${dator.namn} är avslagen här på sidan`
@@ -150,7 +163,7 @@ FJ_DLG.addEventListener("click", (e) => { if (e.target === FJ_DLG) FJ_DLG.close(
 async function fjAvbryt(uuid) {
   const j = mjJobb.pagaende.find((x) => x.uuid === uuid);
   if (!j) return;
-  const val = await fjFraga("Avbryta jobbet?", `${j.beskrivning} på ${j.fjarr.dator}. Det som är gjort hittills kan gå förlorat.`,
+  const val = await fjFraga("Avbryta jobbet?", `${j.beskrivning} på ${fjVantar(j) ? fjDatorer(j) : j.fjarr.dator}. Det som är gjort hittills kan gå förlorat.`,
     [["avbryt", "Avbryt jobbet", "fara"], ["", "Låt det fortsätta", "secondary outline"]]);
   if (val !== "avbryt") return;
   try {

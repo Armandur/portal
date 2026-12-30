@@ -40,14 +40,15 @@ function dkRitaJobb() {
   const kor = pagaende.filter((j) => !fjVantar(j));
   dkLista("dk-kor", "Kör nu", kor, "Inga jobb körs.", kor.map(mjJobbNod));
 
-  // En kö per dator, i den ordning jobben får köra.
+  // En kö per dator, i den ordning jobben får köra. Jobb som kan köra på flera
+  // datorer står för sig.
   const vantar = pagaende.filter(fjVantar)
-    .sort((a, b) => a.fjarr.dator.localeCompare(b.fjarr.dator, "sv") || a.konr - b.konr);
+    .sort((a, b) => fjDatorer(a).localeCompare(fjDatorer(b), "sv") || a.konr - b.konr);
   const noder = [];
   let dator = null;
   for (const j of vantar) {
-    if (j.fjarr.dator !== dator) {
-      dator = j.fjarr.dator;
+    if (fjDatorer(j) !== dator) {
+      dator = fjDatorer(j);
       noder.push(mjId(mjEl("h4", "dk-ko-dator", `Kön på ${dator}`), `ko-${dator}`));
     }
     noder.push(mjJobbNod(j));
