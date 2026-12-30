@@ -266,29 +266,3 @@ th.sorted { color: var(--pico-primary); }
   margin: 0 0 0.5rem;
   font-size: 0.85rem;
 }
-
-/* Ollama-växlaren */
-.ollama-active { border-color: var(--docs); }
-.badge.typ { color: var(--pico-muted-color); border: 1px solid var(--pico-muted-border-color); }
-.ollama-fel { color: var(--down); }
-.ollama-vard { margin: 0 0 0.35rem; font-size: 0.85rem; }
-.ollama-form { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
-.ollama-form button { width: fit-content; }
-.ollama-laddad { margin: 0.35rem 0; font-size: 0.85rem; line-height: 1.4; }
-.ollama-laddad strong { margin-right: 0.4rem; }
-.ollama-delvis { color: var(--conflict); }
-.ollama-vardar h3 { font-size: 1rem; margin-bottom: 0.4rem; }
-.ollama-vardar ul { list-style: none; padding: 0; margin: 0 0 1rem; }
-.ollama-vardar li {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem;
-  padding: 0.4rem 0; border-bottom: 1px solid var(--pico-muted-border-color);
-  font-size: 0.9rem; list-style: none;
-}
-.ollama-vardnamn { flex: 1 1 12rem; }
-.ollama-vardnamn small { margin-left: 0.4rem; }
-.ollama-vardlage { flex: 1 1 12rem; }
-.ollama-vardar li.upptagen .ollama-vardlage strong { color: var(--conflict); }
-.ollama-vardar button { margin: 0; padding: 0.25rem 0.75rem; font-size: 0.85rem; width: auto; }
-/* Badgen "Aktiv" ligger i samma flexrad som knapparna och sträcks annars
-   ut till deras höjd. */
-.card-links .badge { align-self: center; }

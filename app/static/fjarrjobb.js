@@ -1,12 +1,8 @@
-// Fjärrjobb på /modelljobb: brytaren för rasmus-dator3, datorns läge, kön,
-// loggen och avbrott. Laddas före modelljobb.js, som ritar jobben (mjJobbNod)
-// och startar hämtningarna. Portalen begär bara avbrott, klienten stoppar själv.
+// Fjärrjobb på /datorkraft: det jobbkorten visar om kön, loggen och avbrott,
+// och dialogen för val och bekräftelser. Portalen begär bara avbrott,
+// klienten stoppar själv.
 
-const FJ_DATOR = document.getElementById("fj-dator").dataset.dator;
-const FJ_BRYTARE = document.getElementById("fj-brytare");
 const FJ_DLG = document.getElementById("fj-dlg");
-
-let fjBrytare = null; // null tills läget är hämtat
 
 const fjSlutat = (j) => j.klar || j.overgivet;
 const fjVantar = (j) => Boolean(j.fjarr) && !fjSlutat(j) && j.fjarr.lage === "vantar";
@@ -47,8 +43,9 @@ function fjKo(jobb, dator) {
 
 function fjOrsak(j) {
   const fore = fjKo(mjJobb.pagaende, j.fjarr.dator).filter((x) => !x.tyst && x.konr < j.konr).length;
+  const dator = dkDator(j.fjarr.dator);
   const orsak = j.fjarr.vantar_pa
-    || (j.fjarr.dator === FJ_DATOR && fjBrytare && !fjBrytare.pa ? `${FJ_DATOR} är avslagen här på sidan`
+    || (dator?.brytare && !dator.brytare.pa ? `${dator.namn} är avslagen här på sidan`
       : fore ? `${fore} jobb före i kön` : "jobbet står först och startar strax");
   return mjEl("p", "fj-orsak", mjEl("strong", "", "Väntar på: "), orsak);
 }
@@ -106,18 +103,6 @@ function fjSlut(j) {
   return delar;
 }
 
-function fjRitaJobb(jobb) {
-  const ko = jobb.filter(fjVantar).sort((a, b) => a.konr - b.konr);
-  const kor = jobb.filter((j) => !fjVantar(j));
-  for (const [id, rubrik, lista, tomt] of [
-    ["fj-ko", "Kö", ko, "Inga jobb väntar."],
-    ["fj-kor", "Pågående fjärrjobb", kor, "Inga fjärrjobb körs."],
-  ]) {
-    document.getElementById(`${id}-rubrik`).textContent = lista.length ? `${rubrik} (${lista.length})` : rubrik;
-    document.getElementById(id).replaceChildren(...(lista.length ? lista.map(mjJobbNod) : [mjMeta(tomt)]));
-  }
-}
-
 // ---- Val och bekräftelser ----
 
 // Svarar med det valda värdet, eller null när rutan stängs utan val.
@@ -148,95 +133,14 @@ async function fjAvbryt(uuid) {
   if (val !== "avbryt") return;
   try {
     fjVisaFel("");
-    await apiFetch(`/api/modelljobb/${encodeURIComponent(uuid)}/avbryt`, { method: "POST" });
+    await apiFetch(`/api/datorkraft/jobb/${encodeURIComponent(uuid)}/avbryt`, { method: "POST" });
   } catch (err) {
     fjVisaFel(`Jobbet kunde inte avbrytas: ${err.message}`);
   }
-  await mjHamtaJobb();
+  await dkHamtaJobb();
 }
 
 document.addEventListener("click", (e) => {
   const knapp = e.target.closest("[data-avbryt]");
   if (knapp) fjAvbryt(knapp.dataset.avbryt);
 });
-
-// ---- Brytaren ----
-
-function fjRitaBrytare() {
-  FJ_BRYTARE.disabled = fjBrytare === null;
-  FJ_BRYTARE.checked = Boolean(fjBrytare?.pa);
-  document.getElementById("fj-brytare-lage").textContent = fjBrytare === null ? "okänt" : fjBrytare.pa ? "på" : "av";
-}
-
-async function fjHamtaBrytare() {
-  if (FJ_BRYTARE.dataset.andrar) return;
-  try {
-    const svar = await apiFetch("/api/fjarrjobb/brytare");
-    if (FJ_BRYTARE.dataset.andrar) return; // Rasmus hann trycka under hämtningen.
-    fjBrytare = svar;
-  } catch (_) {
-    fjBrytare = null; // Jobbhämtningen visar felet. Brytaren får inte visa ett gammalt läge.
-  }
-  fjRitaBrytare();
-}
-
-async function fjSlaAv() {
-  // Listan kan vara fem sekunder gammal, så fråga vad som kör just nu.
-  mjJobb = await apiFetch("/api/modelljobb");
-  mjRita();
-  const kor = mjJobb.pagaende.filter((j) => j.fjarr && j.fjarr.dator === FJ_DATOR && j.fjarr.lage === "kor");
-  if (!kor.length) return "klart";
-  const flera = kor.length > 1;
-  return fjFraga(`Slå av ${FJ_DATOR}?`,
-    `${flera ? `${kor.length} jobb körs` : "Ett jobb körs"} just nu: ${kor.map((j) => j.beskrivning).join(", ")}. Väntande jobb ligger kvar i kön.`,
-    [["klart", flera ? "Låt jobben bli klara" : "Låt jobbet bli klart", ""], ["avbryt", "Avbryt nu", "fara"],
-      ["", "Ångra", "secondary outline"]]);
-}
-
-FJ_BRYTARE.addEventListener("change", async () => {
-  const pa = FJ_BRYTARE.checked;
-  FJ_BRYTARE.dataset.andrar = "1";
-  fjRitaBrytare(); // Visar det sparade läget tills servern bekräftat bytet.
-  FJ_BRYTARE.disabled = true;
-  try {
-    fjVisaFel("");
-    const pagaende = pa ? "klart" : await fjSlaAv();
-    if (pagaende) {
-      fjBrytare = await apiFetch("/api/fjarrjobb/brytare", { method: "PUT", body: JSON.stringify({ pa, pagaende }) });
-      await mjHamtaJobb();
-    }
-  } catch (err) {
-    fjVisaFel(`Brytaren kunde inte ändras: ${err.message}`);
-  } finally {
-    delete FJ_BRYTARE.dataset.andrar;
-    fjRitaBrytare();
-    FJ_BRYTARE.focus({ preventScroll: true });
-  }
-});
-
-// ---- Datorns läge ----
-
-function fjRitaDator(d) {
-  const delar = [];
-  if (d.svarar === null) delar.push(mjEl("span", "muted", "Frågar datorn..."));
-  else delar.push(mjEl("span", `badge ${d.svarar ? "up" : "down"}`, d.svarar ? "svarar" : "avstängd eller onåbar"));
-  if (d.gpu && d.gpu.anvant_mb !== null && d.gpu.fritt_mb !== null) {
-    const totalt = d.gpu.anvant_mb + d.gpu.fritt_mb;
-    delar.push(mjEl("div", "fj-minne", `Grafikminne: ${fjTal(d.gpu.anvant_mb)} av ${fjTal(totalt)} MB, ${fjTal(d.gpu.fritt_mb)} ledigt`,
-      mjStapel(totalt ? Math.round(100 * d.gpu.anvant_mb / totalt) : 0, "", "Använt grafikminne")));
-  }
-  if (d.gpu && d.gpu.belastning !== null) delar.push(mjEl("span", "", `Belastning: ${d.gpu.belastning} %`));
-  if (d.fel) delar.push(mjEl("span", "muted", d.fel));
-  document.getElementById("fj-dator").replaceChildren(...delar);
-}
-
-async function fjHamtaDator() {
-  if (document.visibilityState !== "visible") return; // Ingen tittar, så stör inte datorn.
-  try {
-    fjRitaDator(await apiFetch("/api/fjarrjobb/dator"));
-  } catch (err) {
-    document.getElementById("fj-dator").replaceChildren(mjEl("span", "varning", `Datorns läge gick inte att hämta: ${err.message}`));
-  }
-}
-
-document.addEventListener("visibilitychange", fjHamtaDator);

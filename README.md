@@ -299,7 +299,7 @@ och hämtas in i ett projekt utan att kopieras för hand.
 
 ### Ollama-växlaren
 
-http://ubuntu-ai:8890/#ollama bestämmer vilken LLM-server projekten pratar
+http://ubuntu-ai:8890/datorkraft bestämmer vilken LLM-server projekten pratar
 med. Projekten läser adressen i stället för att hårdkoda den:
 
 ```python
@@ -308,10 +308,10 @@ BAS = requests.get("http://ubuntu-ai:8890/api/ollama/active").json()["url"]
 
 `GET /api/ollama/active` är en ren databasuppslagning och rör aldrig
 nätverket - varje LLM-anrop passerar den, så den får inte betala för en
-hälsokoll. Kortet frågar i stället `?probe=1` och visar vilka endpoints som
+hälsokoll. Sidan frågar i stället `?probe=1` och visar vilka endpoints som
 svarar och hur många modeller de har.
 
-Kortet visar också vilken modell servern har laddad just nu, hur stor andel
+Sidan visar också vilken modell servern har laddad just nu, hur stor andel
 av den som ligger i VRAM, kontextlängden och hur länge keep-alive håller den
 kvar. Ligger mindre än halva modellen på GPU:n märks det i färgen. Står det
 "Ingen modell laddad" får nästa anrop betala modelladdningen.
@@ -333,7 +333,7 @@ BAS = requests.get("http://ubuntu-ai:8890/api/ollama/active/whisper").json()["ur
 En ny endpoint blir ollama om `typ` saknas. Den första endpointen av en typ
 blir aktiv direkt. En registrerad endpoint kan inte byta typ. Den aktiva
 endpointen i en typ går inte att ta bort, utom när den är ensam i en annan
-typ än ollama. Då svarar `/active/{typ}` 503 efteråt. Kortet sonderar bara
+typ än ollama. Då svarar `/active/{typ}` 503 efteråt. Sidan sonderar bara
 ollama-raderna, eftersom sonden frågar efter ollamas egna vägar.
 
 #### Anspråk på en maskin

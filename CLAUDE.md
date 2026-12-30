@@ -47,7 +47,7 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   `_flytta_ansprak_till_vard()` i database.py flyttar levande anspråk från
   de gamla kolumnerna på endpointraden, som ligger kvar oanvända.
 - `app/modelljobb.py` - förlopp, beräknad sluttid och previews för
-  körningar mot modeller (/modelljobb). Klienten skickar hela jobbets läge
+  körningar mot modeller (visas på /datorkraft). Klienten skickar hela jobbets läge
   som ögonblicksbild (`PUT /api/modelljobb/{uuid}`). En rapport med äldre
   `skickad` än den sparade avvisas tyst, och `klar` går aldrig tillbaka till
   falskt. Kontroll, anspråk och skrivning sker under samma skrivlås, så
@@ -67,11 +67,13 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   övergång (`notis_lage` i jobbraden). Tyst och övergivet hittas av en
   vakttråd som går varje minut. Token läses från `~/.config/portal/ntfy.env`
   via `EnvironmentFile` i unit-filen. Saknas den skickas inga notiser.
-  Routes i `app/routes/modelljobb.py`, sidan i `modelljobb.html` +
-  `static/modelljobb.js` och `modelljobb.css`.
+  Routes i `app/routes/modelljobb.py`, jobbkorten i `static/modelljobb.js` och
+  `modelljobb.css`.
 - `app/fjarrjobb.py` - fjärrjobb, alltså modelljobb med fältet `fjarr` (från
-  kommandot gpu-jobb). Här ligger brytaren för rasmus-dator3 (tabellen
-  `fjarrjobb_brytare`, av från början), avbrott, kön och datorns läge.
+  kommandot gpu-jobb). Här ligger brytaren per dator (tabellen
+  `fjarrjobb_brytare`, av från början), avbrott och en kö per dator.
+  En adress eller klient utan datornamn menar rasmus-dator3. Okänd dator,
+  eller en som inte tar emot fjärrjobb, räknas som avslagen.
   Jobben ligger kvar i `modelljobb`, i kolumnerna `fjarr`, `avbryt_begard`
   och `konr`. Skickar klienten `fjarr` får den `styr` i svaret på sin PUT:
   `avbryt`, `brytare_pa` och `forst_i_kon`. **Portalen stoppar aldrig ett
@@ -81,14 +83,43 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   två minuter håller ingen plats. Ett köande jobb tar inte heller något
   anspråk. Ett fjärrjobb som tigit i fem minuter (`AVSLUTAT_TYST_SEKUNDER`)
   visas som avslutat och kommer tillbaka om det hör av sig. Övriga modelljobb
-  har kvar sex timmar. `dator_lage()` kör bara `nvidia-smi --query-gpu` över ssh, en
-  fråga åt gången och med 12 s cache. Sidan frågar bara när den syns.
+  har kvar sex timmar.
   Routes i `app/routes/fjarrjobb.py` (`/api/fjarrjobb/brytare` och
-  `/dator`) och `POST /api/modelljobb/{uuid}/avbryt`. Brytaren och avbrott
+  `/dator`, båda med `?dator=`) och `POST /api/modelljobb/{uuid}/avbryt`. Brytaren och avbrott
   går genom `kraver_eget_ursprung`, som jämför Origin med Host inklusive
   port. Nya styrande routes på sidan ska ha samma spärr. Sidans del ligger
   i `static/fjarrjobb.js`. Den och `modelljobb.js` bygger allt som DOM-noder
   med `mjEl`, aldrig med innerHTML.
+- `app/datorer.py` - datorregistret (tabellen `datorer`). **Koden är
+  sanningen:** `_DATORER` skrivs in vid start, och ingen route får lägga till
+  en dator eller ändra ssh-alias, maskinvara, tillåten data eller om den tar
+  emot jobb, eftersom portalen saknar inloggning. En modellserver hör till
+  datorn i sitt fält `vard`. Värdar utan rad visas med sina tjänster.
+  ubuntu-ai är giltigt i rapporterna men får inget kort.
+- `app/datorlage.py` - processor, minne och grafikkort över ssh, bara
+  läsande, en fråga åt gången och 12 s cache per dator. Kommandot förutsätter
+  Windows. Bara datorer med `ssh_alias` frågas, så tervo2 får aldrig ssh.
+- `app/datorkraft.py` och `app/routes/datorkraft.py` - `/api/datorkraft`
+  (datorer, tjänster, jobb, anrop). Delar kod med `/api/modelljobb`,
+  `/api/ollama` och `/api/fjarrjobb`, som svarar oförändrat. Alla ändrande
+  routes har `kraver_eget_ursprung`.
+- `app/jobblista.py` - `GET /api/datorkraft/jobb`: alla pågående och de tio
+  senaste avslutade. Äldre hämtas med `fore_senast` och `fore_uuid`. Filtret
+  gäller de avslutade och sker i SQL. Sidan hämtar listan var femte sekund, så
+  lägg inte till fält som växer med antalet jobb. `/api/modelljobb` ger allt.
+- `app/anropsraknare.py` - räknar anrop till de gamla adresserna per mönster,
+  dag och klientnamn (`X-Klient`, annars User-Agent utan version). Samlar i
+  minnet och skriver var 60:e sekund till `anrop_gamla`, aldrig per anrop.
+  Inga IP-adresser. Läses på `GET /api/datorkraft/anrop`.
+- Sidan `/datorkraft` - `templates/datorkraft.html`, `static/datorer.js`
+  (datorkorten), `modelljobb.js` och `fjarrjobb.js` (jobbkorten),
+  `datorkraft.js` (hämtning och omritning) och `datorkraft.css`. Startsidans
+  Korten byts bara när de har ändrats (`mjSynka`, noderna paras på
+  `data-id`). Rita därför aldrig en lista med `replaceChildren`. `#uuid` i
+  adressen visar det jobbet, oavsett ålder. Inga `prompt`, `confirm` eller
+  `alert`: frågor ställs i dialoger på sidan. Startsidans
+  sammanfattning ritas av `static/ollama.js`. `/modelljobb` leder dit
+  (`routes/datorkraft_sidor.py`).
 - `app/beslut.py` - beslutsvyer (/beslut): Rasmus svarar per kort, agenten
   svarar under. Egna tabeller (`beslut_vyer`, `beslut_kort`, `beslut_svar`).
   Definitionen har beslutsvy-skillens `.beslut.json`-form och valideras i

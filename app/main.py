@@ -25,6 +25,8 @@ from app.routes import fjarrjobb as fjarrjobb_routes
 from app.routes import modelljobb as modelljobb_routes
 from app.routes import ollama as ollama_routes
 from app import beslut, modelljobb, modelljobb_notis, ollama, testruns
+from app import anropsraknare
+from app.routes import datorkraft as datorkraft_routes, datorkraft_sidor
 
 
 def _register_self() -> None:
@@ -62,7 +64,9 @@ async def lifespan(app: FastAPI):
     clean_expired_shares()
     modelljobb.stada()
     modelljobb_notis.starta_vakt()
+    anropsraknare.starta()
     yield
+    anropsraknare.stoppa()
 
 
 app = FastAPI(
@@ -88,11 +92,14 @@ async def ogiltig_indata(request: Request, exc: RequestValidationError):
         return JSONResponse({"detail": jsonable_encoder(fel)}, status_code=422)
 
 
+app.add_middleware(anropsraknare.Raknare)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 app.include_router(api.router)
 app.include_router(delningar_routes.router)
 app.include_router(ollama_routes.router)
 app.include_router(modelljobb_routes.router)
 app.include_router(fjarrjobb_routes.router)
+app.include_router(datorkraft_routes.router)
 app.include_router(beslut_routes.router)
+app.include_router(datorkraft_sidor.router)
 app.include_router(pages.router)

@@ -11,9 +11,9 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app import fjarrjobb, modelljobb
+from app import datorer, fjarrjobb, modelljobb
 from app.routes.fjarrjobb import kraver_eget_ursprung
 
 router = APIRouter(prefix="/api/modelljobb")
@@ -65,7 +65,8 @@ class GpuIn(In):
 
 class FjarrIn(In):
     """Var jobbet körs och hur det går. Jobb med fältet får `styr` i svaret."""
-    dator: Literal[fjarrjobb.DATORER]
+    # Ett namn ur datorregistret, eller reservdatorn ubuntu-ai.
+    dator: str = Field(max_length=64)
     lage: Literal[("vantar", "kor") + fjarrjobb.SLUTLAGEN]
     kraver_gpu: bool = False
     vantar_pa: str | None = Field(None, max_length=300)
@@ -73,6 +74,13 @@ class FjarrIn(In):
     # Blir en länk på sidan, så andra scheman än http och https avvisas.
     resultat: str | None = Field(None, max_length=2000, pattern=r"^https?://\S+$")
     gpu: GpuIn | None = None
+
+    @field_validator("dator")
+    @classmethod
+    def kand_dator(cls, namn: str) -> str:
+        if not datorer.giltig_i_rapport(namn):
+            raise ValueError("Datorn finns inte i portalens datorregister.")
+        return namn
 
 
 class JobbIn(In):
