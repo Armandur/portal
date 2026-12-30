@@ -63,14 +63,18 @@ def systemd_unit_state(unit: str) -> str:
     return systemd_unit_states([unit]).get(unit, "unknown")
 
 
-def systemd_active_cgroup(unit: str | None) -> str | None:
+def systemd_active_cgroup(unit: str | None, *, utan_stoppberoenden: bool = False) -> str | None:
     if not valid_systemd_unit(unit):
         return None
+    stoppberoenden = ("RequiredBy", "BoundBy", "ConsistsOf")
+    fält = ("LoadState", "ActiveState", "ControlGroup")
+    if utan_stoppberoenden:
+        fält += stoppberoenden
     try:
         result = subprocess.run(
             [
                 "systemctl", "--user", "show", "--all",
-                "--property=LoadState,ActiveState,ControlGroup", "--", unit,
+                "--property=" + ",".join(fält), "--", unit,
             ],
             capture_output=True, text=True, timeout=10, check=False,
         )
@@ -83,6 +87,8 @@ def systemd_active_cgroup(unit: str | None) -> str | None:
         line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
     )
     if properties.get("LoadState") != "loaded" or properties.get("ActiveState") != "active":
+        return None
+    if utan_stoppberoenden and any(properties.get(namn) != "" for namn in stoppberoenden):
         return None
     cgroup = properties.get("ControlGroup", "").rstrip("/")
     return cgroup if cgroup.startswith("/") else None

@@ -108,7 +108,8 @@ def _systemd_states(services: list[dict]) -> dict[str, str]:
 def _with_status(
     svc: dict, listening: dict, supervisor_states: dict[str, str] | None = None
 ) -> dict:
-    out = dict(svc)
+    out = {falt: varde for falt, varde in svc.items()
+           if falt != "nere_sedan" and not falt.startswith("stadning_")}
     state = None
     if svc.get("kind") == "systemd":
         state = (supervisor_states or {}).get(svc.get("unit"), "unknown")

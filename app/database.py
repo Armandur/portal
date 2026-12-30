@@ -4,6 +4,7 @@ import logging
 import re
 import sqlite3
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from app.config import DB_PATH
 
@@ -33,7 +34,11 @@ CREATE TABLE IF NOT EXISTS services (
     log_path TEXT,
     backlog_project TEXT,
     created_at TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    nere_sedan TEXT,
+    stadning_saknas_sedan TEXT,
+    stadning_behall INTEGER NOT NULL DEFAULT 0,
+    stadning_version TEXT
 );
 
 CREATE TABLE IF NOT EXISTS reservations (
@@ -183,6 +188,15 @@ def init_db() -> None:
         _ensure_column(conn, "services", "backlog_project", "TEXT")
         # JSON-lista med extra länkar [{label, url_path}] på tjänstens egen port
         _ensure_column(conn, "services", "extra_links", "TEXT")
+        _ensure_column(conn, "services", "nere_sedan", "TEXT")
+        _ensure_column(conn, "services", "stadning_saknas_sedan", "TEXT")
+        _ensure_column(conn, "services", "stadning_behall", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "services", "stadning_version", "TEXT")
+        if conn.execute("SELECT 1 FROM services WHERE stadning_version IS NULL").fetchone():
+            conn.execute(
+                "UPDATE services SET stadning_version = lower(hex(randomblob(16))) "
+                "WHERE stadning_version IS NULL"
+            )
         _ensure_column(conn, "ollama_endpoints", "stopgap", "INTEGER NOT NULL DEFAULT 0")
         # Tjänsttyp i växlaren. Raderna från före typen är alla ollama.
         _ensure_column(conn, "ollama_endpoints", "typ", "TEXT NOT NULL DEFAULT 'ollama'")
@@ -248,8 +262,8 @@ def create_service(data: dict) -> dict:
             """INSERT INTO services
                (name, project, port, pid, description, url_path, docs_path,
                 docs_md, started_by, kind, unit, autostart, log_path,
-                backlog_project, extra_links, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                backlog_project, extra_links, created_at, updated_at, stadning_version)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 data["name"], data["project"], data.get("port"), data.get("pid"),
                 data.get("description"), data.get("url_path") or "/",
@@ -257,7 +271,7 @@ def create_service(data: dict) -> dict:
                 data.get("started_by"), data.get("kind") or "ephemeral",
                 data.get("unit"), int(bool(data.get("autostart"))),
                 data.get("log_path"), data.get("backlog_project"),
-                data.get("extra_links"), data.get("created_at") or ts, ts,
+                data.get("extra_links"), data.get("created_at") or ts, ts, uuid4().hex,
             ),
         )
         # En reservation på porten förbrukas när tjänsten registreras
@@ -278,12 +292,20 @@ def update_service(name: str, fields: dict) -> dict | None:
     if not updates:
         return get_service(name)
     updates["updated_at"] = now_iso()
+    updates["stadning_version"] = uuid4().hex
     set_clause = ", ".join(f"{k} = ?" for k in updates)
+    identity = {k: v for k, v in updates.items() if k in {"port", "pid", "kind", "unit"}}
+    changed = " OR ".join(f"{k} IS NOT ?" for k in identity)
+    if changed:
+        set_clause += (
+            f", nere_sedan = CASE WHEN {changed} THEN NULL ELSE nere_sedan END"
+            f", stadning_saknas_sedan = CASE WHEN {changed} THEN NULL ELSE stadning_saknas_sedan END"
+        )
     conn = get_conn()
     try:
         cur = conn.execute(
             f"UPDATE services SET {set_clause} WHERE name = ?",
-            (*updates.values(), name),
+            (*updates.values(), *identity.values(), *identity.values(), name),
         )
         conn.commit()
         if cur.rowcount == 0:

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Städförslag | Portalen</title>
+  <link rel="icon" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/delningar.css">
+  <link rel="stylesheet" href="/static/stadning.css">
+  <script defer src="/static/stadning.js"></script>
+</head>
+<body>
+  <header class="container">
+    <nav class="stadning-nav" aria-label="Portalen"><a href="/">Portalen</a></nav>
+    <h1 tabindex="-1">Städförslag</h1>
+    <p>Välj <strong>Behåll</strong> för att dölja ett förslag. Du kan ångra valet under Behållna poster.</p>
+  </header>
+  <main class="container stadning" aria-busy="true">
+    <p id="stadning-lage" role="status">Kontrollerar driftläget …</p>
+    <button type="button" class="outline" id="stadning-forsok" hidden>Försök igen</button>
+    <section id="dod" aria-labelledby="doda-rubrik" hidden>
+      <h2 id="doda-rubrik">Döda poster</h2>
+      <ul class="stadning-lista"></ul>
+    </section>
+    <section id="testserver" aria-labelledby="testservrar-rubrik" hidden>
+      <h2 id="testservrar-rubrik">Gamla testservrar</h2>
+      <p>Kör kommandot för att stoppa en systemd-enhet. För övriga, kontrollera vem som äger processen och stoppa den manuellt.</p>
+      <ul class="stadning-lista"></ul>
+    </section>
+    <section id="behallda" aria-labelledby="behallda-rubrik" hidden>
+      <h2 id="behallda-rubrik">Behållna poster</h2>
+      <ul class="stadning-lista"></ul>
+    </section>
+    <div id="stadning-atgarder" hidden>
+      <div id="stadning-meddelande" hidden>
+        <p id="stadning-besked" role="status"></p>
+        <button type="button" class="secondary outline" id="stadning-stang-besked">Stäng besked</button>
+      </div>
+      <button type="button" class="share-danger" id="ta-bort-markerade" hidden>Ta bort markerade</button>
+    </div>
+  </main>
+
+  <dialog id="stadning-dialog" aria-labelledby="stadning-dialog-rubrik">
+    <article>
+      <h2 id="stadning-dialog-rubrik">Ta bort från registret?</h2>
+      <p>Borttagningen gäller bara registerposten. Portalen lämnar processer, containrar och tjänstens filer orörda.</p>
+      <p id="stadning-rulltips" hidden>Rulla i listan för att se alla namn.</p>
+      <ul id="stadning-dialog-poster" aria-label="Poster som tas bort"></ul>
+      <footer>
+        <button type="button" class="secondary outline" id="stadning-avbryt">Avbryt</button>
+        <button type="button" class="share-danger" id="stadning-bekrafta">Ta bort</button>
+      </footer>
+    </article>
+  </dialog>
+</body>
+</html>
