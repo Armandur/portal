@@ -2,6 +2,7 @@ import argparse
 import contextlib
 import importlib.util
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -55,7 +56,7 @@ class SvcShareTest(unittest.TestCase):
         # Exakt en rad på stdout, annars går utdatan inte att pipa vidare.
         self.assertEqual(ut, f"{SHARE_URL}\n")
         self.assertIn(f"Nedladdning: {DOWNLOAD_URL}", fel)
-        self.assertIn("Går ut:", fel)
+        self.assertIn("Går ut: 2026-09-12T10:00:00+02:00", fel)
 
     def test_med_flaggan_ger_nedladdningslanken_pa_stdout(self):
         ut, fel, _ = self._run(download=True)
@@ -93,6 +94,19 @@ class SvcShareTest(unittest.TestCase):
         body = request.call_args.args[2]
         self.assertEqual(body["project"], main.name)
         self.assertEqual(body["source_path"], str(file))
+
+    def test_sokvag_med_rabajter_skickas_utan_att_forlora_identiteten(self):
+        root = Path(self.tmp.name) / os.fsdecode(b"projekt-\xe5")
+        root.mkdir()
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        file = root / "rapport.html"
+        file.write_text("Innehåll", encoding="utf-8")
+
+        _, _, request = self._run(file=str(file))
+
+        body = request.call_args.args[2]
+        self.assertEqual(os.fsencode(body["source_path"]), os.fsencode(file))
+        self.assertEqual(body["project"], "projekt-�")
 
     def test_flaggor_styr_projekt_och_ny_lank(self):
         _, _, request = self._run(project="portalen", new_link=True, ttl=0)

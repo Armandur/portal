@@ -21,16 +21,19 @@
       <label for="shares-search">Sök bland delningar
         <input id="shares-search" type="search" placeholder="Beskrivning, filnamn eller projekt">
       </label>
-      <button id="shares-delete-selected" type="button" class="outline secondary" disabled>Radera markerade</button>
     </div>
     <p id="shares-count" class="muted" aria-live="polite">{{ total }} {{ "delning" if total == 1 else "delningar" }}</p>
-    <p id="shares-message" role="status" hidden></p>
-    <p id="shares-empty" {% if total %}hidden{% endif %}>Det finns inga aktiva delningar.</p>
+    <p id="shares-empty" tabindex="-1" {% if total %}hidden{% endif %}>Det finns inga aktiva delningar.</p>
     <div id="share-groups">
       {% for project, shares in groups %}
       <section class="share-group" data-project="{{ project or 'Utan projekt' }}" aria-labelledby="share-group-{{ loop.index }}">
         <h2 id="share-group-{{ loop.index }}">{{ project or 'Utan projekt' }}</h2>
         <table class="share-table" role="table" aria-labelledby="share-group-{{ loop.index }}">
+          <colgroup>
+            <col class="share-select-column">
+            <col>
+            <col class="share-action-column">
+          </colgroup>
           <thead role="rowgroup">
             <tr role="row">
               <th scope="col" role="columnheader">Markera</th>
@@ -40,7 +43,7 @@
           </thead>
           <tbody role="rowgroup">
             {% for share in shares %}
-            <tr data-uid="{{ share.uid }}" role="row">
+            <tr data-uid="{{ share.uid }}" role="row"{% if loop.index > 25 %} hidden{% endif %}>
               <td class="share-select" role="cell">
                 <label>
                   <input type="checkbox" aria-label="Markera {{ share.title }}">
@@ -51,6 +54,9 @@
                 <div class="share-meta muted">
                   <span class="share-filename"{% if share.title == share.filename %} hidden{% endif %}>{{ share.filename }}</span>
                   <span>{{ share.size }}</span>
+                  {% if share.shared_at %}
+                  <span>Delad <time datetime="{{ share.shared_at }}">{{ share.shared_label }}</time></span>
+                  {% endif %}
                   <span class="share-expiry"{% if share.expires_at %} title="{{ share.expires_at }}"{% endif %}>{{ share.time_left }}</span>
                 </div>
               </td>
@@ -67,17 +73,31 @@
             {% endfor %}
           </tbody>
         </table>
+        <button type="button" class="outline secondary share-more"{% if shares|length <= 25 %} hidden{% endif %}>Visa fler</button>
       </section>
       {% endfor %}
+    </div>
+
+    <div id="shares-feedback" hidden>
+      <p id="shares-message" role="status" hidden></p>
+      <button id="shares-dismiss" type="button" class="outline secondary" hidden>Stäng besked</button>
+      <button id="shares-delete-selected" type="button" class="outline secondary" hidden>Radera markerade</button>
     </div>
 
     <dialog id="share-dialog" aria-labelledby="share-dialog-title">
       <article>
         <h2 id="share-dialog-title"></h2>
+        <p id="share-dialog-item"></p>
         <p id="share-dialog-description"></p>
         <form id="share-dialog-form">
+          <div class="shares-quick" id="share-quick" aria-label="Snabbval" hidden>
+            <button type="button" class="outline secondary" value="1">1 dag</button>
+            {% for days in (3, 7, 30) %}
+            <button type="button" class="outline secondary" value="{{ days }}">{{ days }} dagar</button>
+            {% endfor %}
+          </div>
           <label id="share-days-label" hidden>Antal dagar
-            <input id="share-days" type="number" min="1" max="365" value="1" disabled required>
+            <input id="share-days" type="number" min="1" max="365" disabled required>
           </label>
           <div class="shares-dialog-actions">
             <button type="button" class="outline secondary" id="share-dialog-cancel">Avbryt</button>

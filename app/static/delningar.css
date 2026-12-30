@@ -1,6 +1,7 @@
 .share-summary a,
 .share-details,
-.share-group h2 {
+.share-group h2,
+#share-dialog-item {
   overflow-wrap: anywhere;
 }
 
@@ -8,26 +9,16 @@
   display: none;
 }
 
-.shares-toolbar {
-  display: flex;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  align-items: end;
-}
-
 .shares-toolbar label {
-  flex: 1 1 16rem;
-  margin-bottom: 0;
   max-width: 32rem;
-}
-
-.shares-toolbar input,
-.shares-toolbar button {
   margin-bottom: 0;
 }
 
-#shares-count,
-#shares-message {
+.shares-toolbar input {
+  margin-bottom: 0;
+}
+
+#shares-count {
   margin-block: 0.75rem;
 }
 
@@ -44,15 +35,22 @@
   vertical-align: middle;
 }
 
-.share-select,
-.share-actions {
-  width: 1%;
+.share-table {
+  table-layout: fixed;
+}
+
+.share-select-column {
+  width: 7rem;
+}
+
+.share-action-column {
+  width: 15rem;
 }
 
 .share-select label {
   display: grid;
   place-items: center;
-  min-width: 44px;
+  width: 44px;
   min-height: 44px;
   margin: 0;
   cursor: pointer;
@@ -60,10 +58,73 @@
 
 .share-select input {
   margin: 0;
+  border-radius: 4px;
+  border-color: var(--pico-color);
 }
 
 .share-title {
   font-weight: 650;
+}
+
+html:has(#shares-feedback:not([hidden])) {
+  scroll-padding-bottom: 10rem;
+}
+
+.shares-page:has(#shares-feedback:not([hidden])) {
+  padding-bottom: 10rem;
+}
+
+#shares-feedback {
+  position: fixed;
+  z-index: 2;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  inset-inline: max(0.75rem, calc((100% - 48rem) / 2));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color, var(--pico-background-color));
+  box-shadow: var(--pico-card-box-shadow);
+}
+
+#shares-message {
+  flex: 1 1 16rem;
+}
+
+#shares-feedback p,
+#shares-feedback button {
+  margin: 0;
+}
+
+#shares-feedback button {
+  width: auto;
+  min-height: 44px;
+  padding-inline: 0.6rem;
+  font-size: 0.9rem;
+}
+
+.share-danger {
+  --pico-primary-background: var(--down);
+  --pico-primary-border: var(--down);
+  --pico-primary-hover-background: var(--down);
+  --pico-primary-hover-border: var(--down);
+  --pico-primary-inverse: var(--down-bg);
+}
+
+.shares-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.shares-quick button {
+  width: auto;
+  min-height: 44px;
+  margin: 0;
 }
 
 .share-meta {
@@ -91,6 +152,17 @@
   .share-table,
   .share-table tbody {
     display: block;
+  }
+
+  .share-table colgroup {
+    display: none;
+  }
+
+  .share-title,
+  .share-summary a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   .share-table thead {

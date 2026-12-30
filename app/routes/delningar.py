@@ -72,6 +72,9 @@ def _share_url(share: dict) -> str:
 
 def _share_out(share: dict) -> dict:
     public = {key: value for key, value in share.items() if key != "source_path"}
+    expires_at = delningar.expiry(share["expires_at"])
+    if expires_at is not None:
+        public["expires_at"] = expires_at.astimezone().isoformat()
     return {**public, "url": PORTAL_BASE_URL + _share_url(share)}
 
 
@@ -91,11 +94,11 @@ def _time_left(expires_at: str | None) -> str:
     seconds = (when - datetime.now(timezone.utc)).total_seconds()
     if seconds <= 0:
         return "har gått ut"
-    for step, singular, plural in ((86400, "dag", "dagar"), (3600, "timme", "timmar")):
-        if seconds >= step:
-            count = int(seconds // step)
-            return f"går ut om {count} {singular if count == 1 else plural}"
     minutes = ceil(seconds / 60)
+    for step, singular, plural in ((1440, "dag", "dagar"), (60, "timme", "timmar")):
+        if minutes >= step:
+            count = minutes // step
+            return f"går ut om {count} {singular if count == 1 else plural}"
     return f"går ut om {minutes} {'minut' if minutes == 1 else 'minuter'}"
 
 
@@ -104,6 +107,8 @@ def shares_page(request: Request):
     shares = delningar.list_shares(clean=False)
     projects = {}
     for share in shares:
+        stamp = delningar.expiry(share["last_shared_at"] or share["created_at"])
+        local_stamp = stamp.astimezone() if stamp else None
         projects.setdefault(share["project"], []).append({
             "uid": share["uid"],
             "title": (share["description"] or "").strip() or share["filename"],
@@ -112,6 +117,8 @@ def shares_page(request: Request):
             "size": _size_text(share["size"]),
             "time_left": _time_left(share["expires_at"]),
             "expires_at": share["expires_at"],
+            "shared_at": local_stamp.isoformat(timespec="minutes") if local_stamp else None,
+            "shared_label": local_stamp.strftime("%Y-%m-%d %H:%M") if local_stamp else None,
         })
     groups = sorted(projects.items(), key=lambda item: (item[0] is None, (item[0] or "").casefold()))
     return templates.TemplateResponse(request, "delningar.html", {
@@ -171,11 +178,20 @@ def create_share(body: ShareIn):
     filename = _safe_filename(body.filename)
     if not filename:
         raise HTTPException(400, "Ogiltigt filnamn.")
+    source_identity: str | bytes | None = body.source_path
     if body.source_path is not None:
         source = body.source_path
         absolute = PurePosixPath(source).is_absolute() or PureWindowsPath(source).is_absolute()
         if not absolute or "\0" in source:
             raise HTTPException(400, "Källsökvägen måste vara absolut.")
+        try:
+            source.encode("utf-8")
+        except UnicodeEncodeError:
+            try:
+                # Linux lämnar sökvägens råa byte i surrogattecken. SQLite lagrar dem som BLOB.
+                source_identity = source.encode("utf-8", errors="surrogateescape")
+            except UnicodeEncodeError:
+                raise HTTPException(400, "Ogiltig källsökväg.") from None
     try:
         content = base64.b64decode(body.content_b64, validate=True)
     except (binascii.Error, ValueError):
@@ -193,7 +209,7 @@ def create_share(body: ShareIn):
                 secrets.token_hex(6), filename, content, content_type,
                 body.description, body.ttl_minutes,
                 project=(body.project or "").strip() or None,
-                source_path=body.source_path, new_link=body.new_link,
+                source_path=source_identity, new_link=body.new_link,
             )
             return _share_out(share)
         except sqlite3.IntegrityError:

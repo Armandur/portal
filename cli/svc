@@ -304,7 +304,7 @@ def _share_project(path):
     try:
         git = subprocess.run(
             ["git", "-C", os.path.dirname(path), "worktree", "list", "--porcelain", "-z"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True, encoding="utf-8", errors="surrogateescape", timeout=5,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return None
@@ -323,13 +323,13 @@ def cmd_share(args):
     with open(path, "rb") as f:
         content = f.read()
     body = {
-        "filename": os.path.basename(path),
+        "filename": os.path.basename(path).encode("utf-8", "surrogateescape").decode("utf-8", "replace"),
         "content_b64": base64.b64encode(content).decode("ascii"),
         "source_path": path,
     }
     project = args.project if args.project is not None else _share_project(path)
     if project:
-        body["project"] = project
+        body["project"] = project.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
     if args.new_link:
         body["new_link"] = True
     if args.desc is not None:

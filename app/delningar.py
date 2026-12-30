@@ -68,7 +68,7 @@ def _replace_file(conn: sqlite3.Connection, path: Path, content: bytes) -> None:
 def create_share(
     uid: str, filename: str, content: bytes, content_type: str | None,
     description: str | None, ttl_minutes: int | None,
-    *, project: str | None = None, source_path: str | None = None,
+    *, project: str | None = None, source_path: str | bytes | None = None,
     new_link: bool = False,
 ) -> dict:
     with closing(get_conn()) as conn, conn:
@@ -84,25 +84,30 @@ def create_share(
             previous = next((row for row in rows if not expired(row, now)), None)
 
         ttl = SHARE_TTL_MINUTES if ttl_minutes is None else ttl_minutes
-        was_permanent = previous is not None and previous["expires_at"] is None
-        expires_at = None
-        if ttl > 0 and not (ttl_minutes is None and was_permanent):
-            expires_at = (now + timedelta(minutes=ttl)).isoformat(timespec="seconds")
+        new_expiry = now + timedelta(minutes=ttl) if ttl > 0 else None
+        if ttl_minutes is None and previous is not None:
+            current_expiry = expiry(previous["expires_at"])
+            if current_expiry is None:
+                new_expiry = None
+            elif new_expiry is not None:
+                new_expiry = max(current_expiry, new_expiry)
+        expires_at = new_expiry.astimezone().isoformat(timespec="seconds") if new_expiry else None
+        last_shared_at = now.isoformat()
         if previous is not None:
             uid, filename = previous["uid"], previous["filename"]
             description = previous["description"] if description is None else description
             conn.execute(
                 """UPDATE shares SET content_type = ?, size = ?, description = ?,
-                   expires_at = ? WHERE uid = ?""",
-                (content_type, len(content), description, expires_at, uid),
+                   expires_at = ?, last_shared_at = ? WHERE uid = ?""",
+                (content_type, len(content), description, expires_at, last_shared_at, uid),
             )
         else:
             conn.execute(
                 """INSERT INTO shares (uid, filename, content_type, size, description,
-                   created_at, expires_at, project, source_path)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   created_at, expires_at, project, source_path, last_shared_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (uid, filename, content_type, len(content), description, now_iso(),
-                 expires_at, project, source_path),
+                 expires_at, project, source_path, last_shared_at),
             )
 
         share = dict(conn.execute("SELECT * FROM shares WHERE uid = ?", (uid,)).fetchone())
@@ -151,7 +156,11 @@ def list_shares(*, clean: bool = True) -> list[dict]:
     if clean:
         clean_expired_shares()
     with closing(get_conn()) as conn:
-        rows = conn.execute("SELECT * FROM shares ORDER BY julianday(created_at) DESC, id DESC")
+        rows = conn.execute("""
+            SELECT * FROM shares
+            ORDER BY julianday(COALESCE(last_shared_at, created_at)) DESC,
+                     last_shared_at DESC, id DESC
+        """)
         now = datetime.now(timezone.utc)
         return [dict(row) for row in rows if not expired(row, now) and share_path(row).is_file()]
 
@@ -166,6 +175,6 @@ def change_expiry(uid: str, extra_days: int | None) -> dict | None:
         when = expiry(share["expires_at"])
         expires_at = None
         if when is not None and extra_days is not None:
-            expires_at = (when + timedelta(days=extra_days)).isoformat(timespec="seconds")
+            expires_at = (when + timedelta(days=extra_days)).astimezone().isoformat(timespec="seconds")
         conn.execute("UPDATE shares SET expires_at = ? WHERE uid = ?", (expires_at, uid))
         return {**share, "expires_at": expires_at}

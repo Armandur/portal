@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS shares (
     created_at TEXT NOT NULL,
     expires_at TEXT,
     project TEXT,
-    source_path TEXT
+    source_path TEXT,
+    last_shared_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS ollama_endpoints (
@@ -174,6 +175,7 @@ def init_db() -> None:
         _migrate_port_nullable(conn)
         _ensure_column(conn, "shares", "project", "TEXT")
         _ensure_column(conn, "shares", "source_path", "TEXT")
+        _ensure_column(conn, "shares", "last_shared_at", "TEXT")
         _ensure_column(conn, "services", "kind", "TEXT DEFAULT 'ephemeral'")
         _ensure_column(conn, "services", "unit", "TEXT")
         _ensure_column(conn, "services", "autostart", "INTEGER DEFAULT 0")

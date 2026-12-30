@@ -1,6 +1,9 @@
 import base64
+import json
+import os
 import sqlite3
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -8,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
@@ -32,7 +36,10 @@ class DelningarTest(unittest.TestCase):
 
     def upload(self, content=b"Rapport", **options):
         body = {"filename": "rapport.html", "content_b64": base64.b64encode(content).decode()}
-        return self.client.post("/api/shares", json={**body, **options})
+        return self.client.post(
+            "/api/shares", content=json.dumps({**body, **options}),
+            headers={"content-type": "application/json"},
+        )
 
     def create(self, content=b"Rapport", **options):
         response = self.upload(content, **options)
@@ -123,6 +130,99 @@ class DelningarTest(unittest.TestCase):
         self.assertIn("detail", failed.json())
         self.assertEqual(self.read(first).content, b"original")
         self.assertEqual(self.client.get("/api/shares").json(), [first])
+
+    def test_commitfel_aterstaller_gammal_fil_och_databasrad(self):
+        db.init_db()
+        identity = {"source_path": "/repo/rapport.html"}
+        first = self.create(b"original", description="Första", ttl_minutes=0, **identity)
+        path = delningar.share_path(first)
+
+        class FailedCommit(sqlite3.Connection):
+            def commit(connection):
+                self.assertEqual(path.read_bytes(), b"ny")
+                raise sqlite3.OperationalError("simulerat commitfel")
+
+        conn = sqlite3.connect(db.DB_PATH, factory=FailedCommit, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        with patch.object(delningar, "get_conn", return_value=conn):
+            with self.assertLogs("app.routes.delningar", level="ERROR"):
+                failed = self.upload(b"ny", description="Andra", ttl_minutes=30, **identity)
+
+        self.assertEqual(failed.status_code, 500)
+        self.assertEqual(self.read(first).content, b"original")
+        self.assertEqual(self.client.get("/api/shares").json(), [first])
+
+    def test_ny_version_utan_ttl_bevarar_langre_tid_och_forlanger_kortare_tid(self):
+        db.init_db()
+        identity = {"source_path": "/repo/rapport.html"}
+        first = self.create(ttl_minutes=43200, **identity)
+        self.assertEqual(self.create(**identity)["expires_at"], first["expires_at"])
+        short = self.create(ttl_minutes=1, **identity)
+        self.assertLess(datetime.fromisoformat(short["expires_at"]), datetime.fromisoformat(first["expires_at"]))
+        default = self.create(**identity)
+        remaining = datetime.fromisoformat(default["expires_at"]) - datetime.now(timezone.utc)
+        self.assertGreater(remaining, timedelta(minutes=delningar.SHARE_TTL_MINUTES - 1))
+
+    def test_ny_version_sorteras_forst_och_bevarar_created_at(self):
+        db.init_db()
+        identity = {"source_path": "/repo/rapport.html", "description": "Senast version"}
+        first = self.create(**identity)
+        with closing(db.get_conn()) as conn, conn:
+            conn.execute(
+                "UPDATE shares SET created_at = ?, last_shared_at = NULL WHERE uid = ?",
+                ("2020-01-01T10:00:00+01:00", first["uid"]),
+            )
+        legacy = self.create(description="Annat dokument")
+        self.assertEqual(self.client.get("/api/shares").json()[0]["uid"], legacy["uid"])
+        updated = self.create(**identity)
+
+        self.assertEqual(updated["uid"], first["uid"])
+        self.assertEqual(updated["created_at"], "2020-01-01T10:00:00+01:00")
+        self.assertIsNotNone(updated["last_shared_at"])
+        self.assertEqual(self.client.get("/api/shares").json()[0]["uid"], first["uid"])
+        page = self.client.get("/delningar").text
+        self.assertLess(page.index("Senast version"), page.index("Annat dokument"))
+        self.assertIn('datetime="' + datetime.fromisoformat(updated["last_shared_at"])
+                      .astimezone().isoformat(timespec="minutes") + '"', page)
+
+    def test_kallsokvag_med_rabajter_bevarar_filens_identitet(self):
+        db.init_db()
+        first = self.create(b"ursprung", source_path="/repo/m\udce5ndag/rapport.html")
+        other = self.create(b"annat", source_path="/repo/måndag/rapport.html")
+        latest = self.create(b"ny", source_path="/repo/m\udce5ndag/rapport.html")
+        self.assertNotEqual(first["uid"], other["uid"])
+        self.assertEqual(first["uid"], latest["uid"])
+        self.assertEqual(self.read(first).content, b"ny")
+        self.assertNotIn("source_path", latest)
+
+    def test_slutdatum_har_lokal_offset_och_visar_heltidsgransen(self):
+        db.init_db()
+        old_zone = os.environ.get("TZ")
+        try:
+            os.environ["TZ"] = "Europe/Stockholm"
+            time.tzset()
+            offset = datetime.now(ZoneInfo("Europe/Stockholm")).utcoffset()
+            default = self.create(description="Standardtid")
+            three = self.create(description="Tre dagar", ttl_minutes=4320)
+            route = f"/api/shares/{three['uid']}"
+            extended = self.client.patch(route, json={"extra_days": 3}).json()
+            for share in (default, three, extended, *self.client.get("/api/shares").json()):
+                self.assertEqual(datetime.fromisoformat(share["expires_at"]).utcoffset(), offset)
+            self.assertEqual(extended["time_left"], "går ut om 6 dagar")
+            one_day = self.create(description="En dag", ttl_minutes=1440)
+            self.assertIsNotNone(one_day["expires_at"])
+            page = self.client.get("/delningar").text
+            self.assertIn("går ut om 2 timmar", page)
+            self.assertIn("går ut om 6 dagar", page)
+            self.assertIn("går ut om 1 dag", page)
+            self.create(ttl_minutes=4320)
+            self.assertIn("går ut om 3 dagar", self.client.get("/delningar").text)
+        finally:
+            if old_zone is None:
+                os.environ.pop("TZ")
+            else:
+                os.environ["TZ"] = old_zone
+            time.tzset()
 
     def test_samtidiga_uppladdningar_far_samma_lank(self):
         db.init_db()

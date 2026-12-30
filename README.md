@@ -166,13 +166,15 @@ delning utan slutdatum. Portalen visar Markdown som en läsvy.
 Lägg till `?raw=1` på länken för att se källan.
 
 På [Delningar](/delningar) kan du söka, förlänga och radera delningar.
+Sidan visar de 25 senaste per projekt. Sökningen går igenom alla delningar.
 Välj **Behåll** för att ta bort en delnings slutdatum.
 
 `svc share` hämtar projektnamnet från git-repot där filen ligger.
 Filer i länkade worktrees får huvudrepots namn. Med `--project` kan du
 ange ett annat namn. Portalen ersätter den senaste giltiga delningen
-om projektet och filens absoluta sökväg matchar. Länken är densamma.
-Om delningen saknar slutdatum behåller den det läget tills du anger `--ttl`.
+om projektet och filens absoluta sökväg matchar. Länken är densamma och filen hamnar överst i projektgruppen.
+Utan `--ttl` behåller portalen ett senare slutdatum eller förlänger med standardtiden.
+En delning utan slutdatum behåller det läget tills du anger `--ttl`.
 Ange `--new-link` om du vill ha en separat länk.
 
 ![Delad markdown renderad som läsvy](docs/images/delning.png)
@@ -182,6 +184,13 @@ svc share rapport.md --desc "Granskning av X" --ttl 1440
 svc share rapport.md --project mittprojekt --new-link
 svc shares
 svc unshare a1b2c3d4e5f6
+```
+
+Klickprovet skapar och raderar egna provdelningar. Kör det med Playwright
+mot en separat testserver och dess databaskopia.
+
+```bash
+python tests/e2e_delningar.py --url http://ubuntu-ai:8061 --database data/test-5097/portal.db
 ```
 
 ### Testlistor
