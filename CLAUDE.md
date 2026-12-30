@@ -79,7 +79,9 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   Turordningen är `konr`, som sätts när jobbet först hörs av. Starttiden
   duger inte, den räknas om vid varje rapport. Ett köande jobb som tigit i
   två minuter håller ingen plats. Ett köande jobb tar inte heller något
-  anspråk. `dator_lage()` kör bara `nvidia-smi --query-gpu` över ssh, en
+  anspråk. Ett fjärrjobb som tigit i fem minuter (`AVSLUTAT_TYST_SEKUNDER`)
+  visas som avslutat och kommer tillbaka om det hör av sig. Övriga modelljobb
+  har kvar sex timmar. `dator_lage()` kör bara `nvidia-smi --query-gpu` över ssh, en
   fråga åt gången och med 12 s cache. Sidan frågar bara när den syns.
   Routes i `app/routes/fjarrjobb.py` (`/api/fjarrjobb/brytare` och
   `/dator`) och `POST /api/modelljobb/{uuid}/avbryt`. Brytaren och avbrott

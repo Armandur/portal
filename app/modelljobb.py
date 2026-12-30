@@ -91,7 +91,8 @@ DELAR = ("indata", "svar")
 FORMAT = ("text", "json")
 BILD_MAX_BYTES = 200 * 1024
 
-# Ett jobb som inte hörts av på så här länge räknas som övergivet.
+# Ett jobb som inte hörts av på så här länge räknas som övergivet. Fjärrjobb
+# har en kortare gräns, fjarrjobb.AVSLUTAT_TYST_SEKUNDER.
 OVERGIVET_SEKUNDER = 6 * 3600
 
 TYST_MIN = 120
@@ -346,7 +347,8 @@ def _berakna(row: sqlite3.Row, conn: sqlite3.Connection, nu: float) -> dict:
 
     takter = [s["per_enhet"] for s in spar if s["per_enhet"]]
     grans = max(TYST_MIN, 3 * max(takter)) if takter else TYST_MIN
-    overgivet = not klar and sedan > OVERGIVET_SEKUNDER
+    grans_overgivet = fjarrjobb.AVSLUTAT_TYST_SEKUNDER if row["fjarr"] else OVERGIVET_SEKUNDER
+    overgivet = not klar and sedan > grans_overgivet
     return {
         "uuid": row["uuid"],
         "beskrivning": row["beskrivning"],

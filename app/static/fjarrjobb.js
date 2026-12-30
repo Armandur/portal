@@ -10,6 +10,8 @@ let fjBrytare = null; // null tills läget är hämtat
 
 const fjSlutat = (j) => j.klar || j.overgivet;
 const fjVantar = (j) => Boolean(j.fjarr) && !fjSlutat(j) && j.fjarr.lage === "vantar";
+// Tystnade innan klienten hade sagt hur det gick.
+const fjTappat = (j) => Boolean(j.fjarr) && j.overgivet && ["vantar", "kor"].includes(j.fjarr.lage);
 const fjTal = (n) => Math.round(n).toLocaleString("sv-SE");
 
 function fjVisaFel(text) {
@@ -32,7 +34,7 @@ const FJ_LAGEN = {
 };
 
 function fjBadge(j) {
-  if (j.overgivet) return mjEl("span", "badge down", "övergivet");
+  if (fjTappat(j)) return mjEl("span", "badge down", "tappad kontakt");
   const [klass, text] = FJ_LAGEN[j.fjarr.lage];
   // Klienten avslutade utan att säga hur det gick.
   if (j.klar && ["vantar", "kor"].includes(j.fjarr.lage)) return mjEl("span", "badge unknown", "avslutat");
