@@ -23,6 +23,11 @@ SLUTLAGEN = ("klart", "fel", "avbrutet")
 # håller det inte längre sin plats.
 KO_TYST_SEKUNDER = 120
 
+# Har ett fjärrjobb tigit så här länge räknas det som avslutat. Klienten
+# rapporterar var femte sekund men tiger medan den kopierar filer till och från
+# datorn. Fem minuter täcker det, och jobbet kommer tillbaka om det hör av sig.
+AVSLUTAT_TYST_SEKUNDER = 5 * 60
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS fjarrjobb_brytare (
     dator TEXT PRIMARY KEY,

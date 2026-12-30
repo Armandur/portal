@@ -6,7 +6,10 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
 ## Stack
 
 - Python 3.12, FastAPI, uvicorn. Beroenden hanteras med uv (`uv sync`).
-- Rå sqlite3 (inte SQLAlchemy - litet lokalt verktyg). DB i `data/portal.db`.
+- Rå sqlite3 (inte SQLAlchemy - litet lokalt verktyg). DB i `data/portal.db`,
+  i WAL-läge (sätts av `init_db`) med `database.BUSY_TIMEOUT` som väntan för
+  skrivare. Kopiera aldrig filen med `cp`, då saknas det som ligger i `-wal`.
+  Använd `VACUUM INTO` eller backup-API:t.
 - Jinja2 för serverrenderad dokumentationsvy, python-markdown
   (extensions: fenced_code, tables) för rendering. Delade .md-filer renderas
   också (extensions: tables, fenced_code, toc, codehilite) med Pygments-
@@ -45,7 +48,10 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   de gamla kolumnerna på endpointraden, som ligger kvar oanvända.
 - `app/modelljobb.py` - förlopp, beräknad sluttid och previews för
   körningar mot modeller (/modelljobb). Klienten skickar hela jobbets läge
-  som ögonblicksbild (`PUT /api/modelljobb/{uuid}`), och portalen flyttar
+  som ögonblicksbild (`PUT /api/modelljobb/{uuid}`). En rapport med äldre
+  `skickad` än den sparade avvisas tyst, och `klar` går aldrig tillbaka till
+  falskt. Kontroll, anspråk och skrivning sker under samma skrivlås, så
+  `ollama`-funktionerna tar anslutningen som argument där. Portalen flyttar
   klientens tider med skillnaden mellan klockorna. Jobb mot en endpoint i
   växlaren (namn eller URL) tar och förlänger dess anspråk vid varje
   rapport och släpper det när jobbet blir klart, men bara om jobbet självt
@@ -73,7 +79,9 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   Turordningen är `konr`, som sätts när jobbet först hörs av. Starttiden
   duger inte, den räknas om vid varje rapport. Ett köande jobb som tigit i
   två minuter håller ingen plats. Ett köande jobb tar inte heller något
-  anspråk. `dator_lage()` kör bara `nvidia-smi --query-gpu` över ssh, en
+  anspråk. Ett fjärrjobb som tigit i fem minuter (`AVSLUTAT_TYST_SEKUNDER`)
+  visas som avslutat och kommer tillbaka om det hör av sig. Övriga modelljobb
+  har kvar sex timmar. `dator_lage()` kör bara `nvidia-smi --query-gpu` över ssh, en
   fråga åt gången och med 12 s cache. Sidan frågar bara när den syns.
   Routes i `app/routes/fjarrjobb.py` (`/api/fjarrjobb/brytare` och
   `/dator`) och `POST /api/modelljobb/{uuid}/avbryt`. Brytaren och avbrott

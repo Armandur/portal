@@ -54,12 +54,14 @@ function mjStapel(procent, klass, etikett) {
   return stapel;
 }
 
-function mjSpar(s) {
+// Ett avslutat spår har ingen sluttid och väntar inte på något svar.
+function mjSpar(s, avslutat) {
   const okand = s.totalt === null;
   const takt = s.per_enhet ? `${mjDecimal(s.per_enhet)} s per enhet` : "takt okänd än";
   let info;
   if (s.lage === "klar") info = `klar · ${s.klara} st · ${takt}`;
   else if (s.lage === "väntar") info = "väntar · sluttid okänd tills spåret startat";
+  else if (avslutat) info = okand ? `${s.klara} gjorda` : `${s.klara} av ${s.totalt} (${s.procent} %) när det sist hördes av`;
   else if (okand) info = `${s.klara} gjorda · ${takt} · totalt okänt`;
   else {
     const kvar = s.kvar_sekunder !== null
@@ -71,13 +73,13 @@ function mjSpar(s) {
   if (s.tok_per_s) extra.push(`${mjDecimal(s.tok_per_s)} tok/s`);
   if (s.avklippta) extra.push(`${s.avklippta} avklippta`);
   if (extra.length) info += ` · ${extra.join(" · ")}`;
-  const vantar = s.vantar_sekunder !== null && s.vantar_sekunder !== undefined
+  const vantar = !avslutat && s.vantar_sekunder !== null && s.vantar_sekunder !== undefined
     ? mjEl("span", `spar-info ${s.fastnat ? "mj-fastnat" : ""}`,
       `${s.fastnat ? "Har troligen fastnat: " : ""}väntar på svar sedan ${mjTid(s.vantar_sekunder)}${s.anrop_rubrik ? ` (${s.anrop_rubrik})` : ""}`) : null;
   const klar = s.lage === "klar";
   const procent = klar ? 100 : okand ? null : (s.procent || 0);
   return mjEl("div", "spar", mjEl("span", "spar-namn", s.modell),
-    mjStapel(procent, klar ? "klar" : okand && s.lage === "pågår" ? "okand" : "", s.modell),
+    mjStapel(procent, klar ? "klar" : okand && s.lage === "pågår" && !avslutat ? "okand" : "", s.modell),
     mjEl("span", "spar-info", info), vantar);
 }
 
@@ -149,7 +151,8 @@ function mjPrompter(j) {
 }
 
 function mjJobbNod(j) {
-  const sluttid = j.overgivet ? `övergivet, tyst i ${mjTid(j.sedan)}`
+  const sluttid = j.overgivet
+    ? (j.fjarr ? `avslutat, inget hört på ${mjTid(j.sedan)}` : `övergivet, tyst i ${mjTid(j.sedan)}`)
     : j.klar ? `${j.fjarr ? "slut" : "klart"} efter ${mjTid(j.tid)}`
     : fjVantar(j) ? "" : j.kvar_sekunder !== null ? `allt klart ca ${mjKlocka(j.kvar_sekunder)}` : "sluttid okänd";
   const vem = j.fjarr
@@ -157,6 +160,7 @@ function mjJobbNod(j) {
     : [j.projekt, j.agare, j.host];
   const varningar = [];
   if (j.tyst) varningar.push(`Inget hört på ${mjTid(j.sedan)}. Gränsen för det här jobbet är ${mjTid(j.tyst_grans)}.`);
+  if (fjTappat(j)) varningar.push("Kontakten med jobbet bröts innan det blev klart. Hör det av sig igen visas det som pågående.");
   if (j.ansprak_konflikt) varningar.push(`Anspråket gick inte att ta: ${j.ansprak_konflikt}`);
   const slutbild = fjSlutbild(j);
   const previews = j.previews.filter((p) => p !== slutbild).slice(0, 24);
@@ -167,10 +171,11 @@ function mjJobbNod(j) {
     mjEl("div", "jobb-head", mjEl("strong", "", j.beskrivning, j.fjarr && [" ", fjBadge(j)]),
       sluttid && mjEl("span", "muted jobb-sub", sluttid)),
     mjEl("div", "muted jobb-sub",
-      [...vem, `${j.klar ? "tog" : fjVantar(j) ? "i kön" : "pågått"} ${mjTid(j.tid)}`, `senast hört ${mjTid(j.sedan)} sedan`]
+      [...vem, j.fjarr && j.overgivet ? `hördes av i ${mjTid(j.tid - j.sedan)}`
+        : `${j.klar ? "tog" : fjVantar(j) ? "i kön" : "pågått"} ${mjTid(j.tid)}`, `senast hört ${mjTid(j.sedan)} sedan`]
         .filter(Boolean).join(" · ")),
     varningar.map((v) => mjEl("p", "varning", v)),
-    fjVantar(j) ? fjOrsak(j) : j.spar.map(mjSpar),
+    fjVantar(j) ? fjOrsak(j) : j.spar.map((s) => mjSpar(s, Boolean(j.fjarr) && j.overgivet)),
     j.fjarr && fjGpu(j),
     prompter.length > 0 && mjUtfallbar(`prompt-${j.uuid}`, "Prompt",
       prompter.map((p) => [p.rubrik && mjEl("h4", "", p.rubrik), mjEl("pre", "", p.text)]).flat()),
