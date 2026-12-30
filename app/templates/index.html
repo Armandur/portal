@@ -30,50 +30,13 @@
 
     <section id="ollama">
       <div class="section-head">
-        <h2>Modellservrar</h2>
-        <small class="muted">Vilken server projekten pratar med, per tjänsttyp</small>
+        <h2>Datorkraft</h2>
+        <small class="muted">Datorer, modellservrar och jobb</small>
       </div>
-      <p class="muted">
-        Ollama-klienter läser <code>GET /api/ollama/active</code> och får
-        <code>{"name", "url"}</code> tillbaka. Andra typer läses på
-        <code>GET /api/ollama/active/whisper</code>. Växla här, så följer alla med.
-      </p>
-      <p class="muted">
-        Använd styr vart nya anrop går. Ett anspråk säger att någon kör på
-        maskinen, och det följer inte med när du växlar.
-      </p>
-      <p><a href="/modelljobb">Pågående modelljobb</a> <span class="muted">- förlopp, sluttid och previews</span></p>
-      <div id="ollama-vardar" class="ollama-vardar"></div>
-      <div id="ollama-endpoints" class="cards">
-        <p class="muted">Laddar endpoints...</p>
+      <div id="ollama-endpoints" aria-live="polite">
+        <p class="muted">Laddar datorerna...</p>
       </div>
-      <p id="ollama-message" class="muted" aria-live="polite"></p>
-      <details>
-        <summary>Lägg till endpoint</summary>
-        <form id="ollama-form" class="ollama-form">
-          <label>Namn
-            <input name="namn" required placeholder="windows-3080ti"
-                   pattern="[a-z0-9][a-z0-9-]*" maxlength="32">
-          </label>
-          <label>Adress
-            <input name="url" required type="url" placeholder="http://192.168.1.50:11434">
-          </label>
-          <label>Beskrivning
-            <input name="beskrivning" placeholder="Stationära datorn, RTX 3080 Ti">
-          </label>
-          <label>Värd <small class="muted">(valfri - endpoints på samma värd delar anspråk)</small>
-            <input name="vard" placeholder="rasmus-dator3"
-                   pattern="[a-z0-9][a-z0-9-]*" maxlength="32">
-          </label>
-          <label>Tjänsttyp
-            <select name="typ">
-              <option value="ollama" selected>ollama</option>
-              <option value="whisper">whisper</option>
-            </select>
-          </label>
-          <button type="submit">Lägg till</button>
-        </form>
-      </details>
+      <p><a href="/datorkraft">Öppna Datorkraft</a> <span class="muted">- växla modellserver, slå av och på datorer och följ jobben</span></p>
     </section>
 
     <section>

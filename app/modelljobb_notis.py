@@ -79,7 +79,7 @@ def meddelande(jobb: dict, lage: str) -> tuple[dict, str]:
         "Title": _titel(f"Modelljobb / {ord_}"),
         "Priority": prio,
         "Tags": taggar,
-        "Click": f"{config.PORTAL_BASE_URL}/modelljobb",
+        "Click": f"{config.PORTAL_BASE_URL}/datorkraft",
     }
     return rubriker, "\n".join(r for r in rader if r)
 

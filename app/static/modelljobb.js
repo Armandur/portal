@@ -1,18 +1,13 @@
-// Modelljobb: pågående körningar grupperade per endpoint, med förlopp,
-// beräknad sluttid och previews. Jobben pollas ofta, endpointernas hälsa
-// sällan - en sondering kostar en timeout per nedsläckt maskin.
-// Fjärrjobben (brytaren, kön, loggen) ligger i fjarrjobb.js.
+// Jobbkorten på /datorkraft: förlopp, beräknad sluttid, previews och
+// jämförelsen. Det som bara fjärrjobb har (kön, loggen, avbrott) ligger i
+// fjarrjobb.js. datorkraft.js hämtar och ritar.
 //
 // Texterna kommer från vilken klient som helst. Allt byggs därför som
 // DOM-noder med textContent, aldrig med innerHTML.
 
-const MJ_LISTA = document.getElementById("mj-lista");
-const MJ_AVSLUTADE = document.getElementById("mj-avslutade");
-const MJ_FEL = document.getElementById("mj-fel");
 const MJ_DLG = document.getElementById("mj-dlg");
 
 let mjJobb = { pagaende: [], avslutade: [] };
-let mjEndpoints = [];
 
 // Barnen är noder eller text. Tomma värden hoppas över.
 function mjEl(tagg, klass, ...barn) {
@@ -150,6 +145,16 @@ function mjPrompter(j) {
   return lista;
 }
 
+const MJ_SLAG = { processor: "Processor", grafikkort: "Grafikkort", sprakmodell: "Språkmodell" };
+
+const mjSlag = (j) => mjEl("span", `badge slag-${j.slag}`, MJ_SLAG[j.slag]);
+
+// Vilken modellserver ett jobb går mot. En adress utanför växlaren är extern.
+function mjVia(j) {
+  if (j.endpointnamn) return `mot ${j.endpointnamn}`;
+  return j.endpoint ? `extern: ${j.endpoint}` : null;
+}
+
 function mjJobbNod(j) {
   const sluttid = j.overgivet
     ? (j.fjarr ? `avslutat, inget hört på ${mjTid(j.sedan)}` : `övergivet, tyst i ${mjTid(j.sedan)}`)
@@ -157,7 +162,7 @@ function mjJobbNod(j) {
     : fjVantar(j) ? "" : j.kvar_sekunder !== null ? `allt klart ca ${mjKlocka(j.kvar_sekunder)}` : "sluttid okänd";
   const vem = j.fjarr
     ? [j.agare && `ägare ${j.agare}`, fjPlats(j), j.projekt]
-    : [j.projekt, j.agare, j.host];
+    : [j.projekt, j.agare, j.host, mjVia(j)];
   const varningar = [];
   if (j.tyst) varningar.push(`Inget hört på ${mjTid(j.sedan)}. Gränsen för det här jobbet är ${mjTid(j.tyst_grans)}.`);
   if (fjTappat(j)) varningar.push("Kontakten med jobbet bröts innan det blev klart. Hör det av sig igen visas det som pågående.");
@@ -168,7 +173,7 @@ function mjJobbNod(j) {
   const remsa = previews.length ? mjEl("div", "remsa", previews.map((p) => mjPreview(j, p))) : null;
   if (remsa) remsa.dataset.scroll = `remsa-${j.uuid}`;
   return mjEl("div", "jobb",
-    mjEl("div", "jobb-head", mjEl("strong", "", j.beskrivning, j.fjarr && [" ", fjBadge(j)]),
+    mjEl("div", "jobb-head", mjEl("strong", "", j.beskrivning, " ", mjSlag(j), j.fjarr && [" ", fjBadge(j)]),
       sluttid && mjEl("span", "muted jobb-sub", sluttid)),
     mjEl("div", "muted jobb-sub",
       [...vem, j.fjarr && j.overgivet ? `hördes av i ${mjTid(j.tid - j.sedan)}`
@@ -183,96 +188,6 @@ function mjJobbNod(j) {
     slutbild && mjPreviewKnapp(j, slutbild, "fj-slutbild", mjBild(slutbild.svar.bild, `Slutbild: ${slutbild.rubrik}`)),
     remsa,
     j.fjarr && fjSlut(j));
-}
-
-function mjEndpointMeta(ep) {
-  if (!ep) return "";
-  const delar = [];
-  if (ep.description) delar.push(ep.description);
-  if (ep.ansprak) delar.push(`anspråk: ${ep.ansprak.agare}, ${ep.ansprak.minuter_kvar} min kvar`);
-  if (ep.laddade) {
-    delar.push(ep.laddade.length
-      ? `laddat: ${ep.laddade.map((m) => `${m.namn}${m.gpu_procent !== null ? ` ${m.gpu_procent} % GPU` : ""}`).join(", ")}`
-      : "inget laddat");
-  }
-  return delar.join(" · ");
-}
-
-function mjBadge(ep) {
-  if (!ep) return [mjEl("span", "badge docs", "extern")];
-  const delar = [];
-  if (ep.up !== undefined) delar.push(mjEl("span", `badge ${ep.up ? "up" : "down"}`, ep.up ? "uppe" : "svarar inte"));
-  if (ep.is_active) delar.push(mjEl("span", "badge docs", "aktiv i växlaren"));
-  return delar;
-}
-
-function mjRita() {
-  // En knapp som just trycks ned får inte bytas ut, då går klicket förlorat.
-  // Nästa hämtning ritar i stället.
-  if (document.querySelector("main button:active, main summary:active")) return;
-  // Scrolläge, utfällda delar och fokus överlever omritningen, annars hoppar
-  // sidan var 5:e sekund medan man läser. En logg som står längst ner följer med.
-  const scroll = {};
-  document.querySelectorAll("[data-scroll]").forEach((r) => {
-    const langstNer = r.scrollTop + r.clientHeight >= r.scrollHeight - 4;
-    scroll[r.dataset.scroll] = { x: r.scrollLeft, y: langstNer ? null : r.scrollTop };
-  });
-  const oppna = new Set([...document.querySelectorAll("details[data-nyckel][open]")].map((d) => d.dataset.nyckel));
-  const fokus = document.activeElement?.dataset?.nyckel;
-
-  const ovriga = mjJobb.pagaende.filter((j) => !j.fjarr);
-  const grupper = new Map(mjEndpoints.map((e) => [e.name, []]));
-  for (const j of ovriga) {
-    const nyckel = j.endpointnamn || j.endpoint || "okänd endpoint";
-    if (!grupper.has(nyckel)) grupper.set(nyckel, []);
-    grupper.get(nyckel).push(j);
-  }
-  const artiklar = [...grupper.entries()].map(([namn, jobb]) => {
-    const ep = mjEndpoints.find((e) => e.name === namn);
-    const meta = mjEndpointMeta(ep);
-    return mjEl("article", `endpoint ${ep && ep.is_active ? "ollama-active" : ""}`,
-      mjEl("div", "ep-head", mjEl("h3", "", namn), mjBadge(ep)),
-      meta && mjMeta(meta),
-      jobb.length ? jobb.map(mjJobbNod) : mjMeta("Inga pågående jobb."));
-  });
-  MJ_LISTA.replaceChildren(...(artiklar.length ? artiklar : [mjEl("p", "muted", "Inga endpoints och inga pågående jobb.")]));
-  fjRitaJobb(mjJobb.pagaende.filter((j) => j.fjarr));
-
-  document.getElementById("mj-avslutade-rubrik").textContent = `Avslutade jobb (${mjJobb.avslutade.length})`;
-  MJ_AVSLUTADE.replaceChildren(...(mjJobb.avslutade.length
-    ? mjJobb.avslutade.map(mjJobbNod) : [mjEl("p", "muted", "Inga avslutade jobb ännu.")]));
-
-  document.querySelectorAll("details[data-nyckel]").forEach((d) => { d.open = oppna.has(d.dataset.nyckel); });
-  document.querySelectorAll("[data-scroll]").forEach((r) => {
-    const forra = scroll[r.dataset.scroll];
-    r.scrollLeft = forra?.x || 0;
-    r.scrollTop = forra?.y ?? r.scrollHeight;
-  });
-  if (fokus) document.querySelector(`[data-nyckel="${CSS.escape(fokus)}"]`)?.focus({ preventScroll: true });
-}
-
-function mjVisaFel(text) {
-  MJ_FEL.hidden = !text;
-  MJ_FEL.textContent = text || "";
-}
-
-async function mjHamtaJobb() {
-  try {
-    mjJobb = await apiFetch("/api/modelljobb");
-    mjVisaFel("");
-    mjRita();
-  } catch (err) {
-    mjVisaFel(`Kunde inte hämta jobben: ${err.message}`);
-  }
-}
-
-async function mjHamtaEndpoints(sondera) {
-  try {
-    mjEndpoints = await apiFetch(`/api/ollama/endpoints${sondera ? "?probe=1" : ""}`);
-    mjRita();
-  } catch (err) {
-    mjVisaFel(`Kunde inte hämta endpoints: ${err.message}`);
-  }
 }
 
 function mjDel(del_, format, alt) {
@@ -315,11 +230,3 @@ document.addEventListener("click", (e) => {
 });
 document.getElementById("mj-stang").addEventListener("click", () => MJ_DLG.close());
 MJ_DLG.addEventListener("click", (e) => { if (e.target === MJ_DLG) MJ_DLG.close(); });
-
-mjHamtaEndpoints(false).then(() => mjHamtaEndpoints(true));
-fjHamtaBrytare();
-fjHamtaDator();
-mjHamtaJobb();
-setInterval(() => { mjHamtaJobb(); fjHamtaBrytare(); }, 5000);
-setInterval(fjHamtaDator, 15000);
-setInterval(() => mjHamtaEndpoints(true), 30000);

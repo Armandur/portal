@@ -67,7 +67,7 @@ class NotisTest(unittest.TestCase):
         self.assertEqual(len(self.skickat), 1)
         rubriker, kropp = self.skickat[0]
         self.assertEqual(_titel(rubriker), "Modelljobb / klart")
-        self.assertEqual(rubriker["Click"], f"{config.PORTAL_BASE_URL}/modelljobb")
+        self.assertEqual(rubriker["Click"], f"{config.PORTAL_BASE_URL}/datorkraft")
         self.assertEqual(rubriker["Authorization"], "Bearer tk_test")
         self.assertIn("Bildkontroll", kropp)
         self.assertIn("gemma4:12b 40/40", kropp)

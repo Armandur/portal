@@ -294,10 +294,15 @@ class ModelljobbRouteTest(unittest.TestCase):
         svar = self.client.put("/api/modelljobb/kort", json=_jobb())
         self.assertEqual(svar.status_code, 400)
 
-    def test_sidan_renderar(self):
-        svar = self.client.get("/modelljobb")
-        self.assertEqual(svar.status_code, 200)
-        self.assertIn("/static/modelljobb.js", svar.text)
+    def test_gamla_sidan_leder_till_datorkraft(self):
+        svar = self.client.get("/modelljobb?jobb=a%20b&x=1", follow_redirects=False)
+        self.assertEqual(svar.status_code, 307)
+        self.assertEqual(svar.headers["location"], "/datorkraft?jobb=a%20b&x=1")
+        self.assertEqual(self.client.get("/modelljobb", follow_redirects=False).headers["location"],
+                         "/datorkraft")
+        sida = self.client.get("/modelljobb")
+        self.assertEqual(sida.status_code, 200)
+        self.assertIn("/static/datorkraft.js", sida.text)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ from app.ports import clean_dead_ephemeral_services
 from app.routes import api, beslut as beslut_routes, fjarrjobb as fjarrjobb_routes, modelljobb as modelljobb_routes, ollama as ollama_routes, pages
 from app import beslut, modelljobb, modelljobb_notis, ollama, testruns
 from app import anropsraknare
-from app.routes import datorkraft as datorkraft_routes
+from app.routes import datorkraft as datorkraft_routes, datorkraft_sidor
 
 
 def _register_self() -> None:
@@ -94,4 +94,5 @@ app.include_router(modelljobb_routes.router)
 app.include_router(fjarrjobb_routes.router)
 app.include_router(datorkraft_routes.router)
 app.include_router(beslut_routes.router)
+app.include_router(datorkraft_sidor.router)
 app.include_router(pages.router)

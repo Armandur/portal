@@ -1,0 +1,43 @@
+/* Sidan Datorkraft. Jobbkorten har sina regler i modelljobb.css. */
+.dk-summa { font-size: 1.05rem; margin: 1rem 0 0; }
+.dk-datorer { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: 1rem; align-items: start; }
+.dk-kort { margin: 0; padding: 1rem 1.15rem; min-width: 0; }
+.dk-kort.okand { border: 1px dashed var(--pico-muted-border-color); }
+.dk-huvud { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem; }
+.dk-huvud h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.dk-brytare { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin: 0; cursor: pointer; }
+.dk-brytare input[role="switch"] { font-size: 1.25rem; margin: 0; flex: 0 0 auto; }
+.dk-kort h4 { font-size: .9rem; margin: .8rem 0 0; padding-top: .7rem;
+  border-top: 1px solid var(--pico-muted-border-color); }
+.dk-matt { display: grid; grid-template-columns: 7rem minmax(2rem, 1fr) auto; align-items: center;
+  gap: .6rem; font-size: .85rem; margin-top: .35rem; }
+.dk-varde { text-align: right; }
+.dk-tjanst { margin-top: .7rem; }
+.dk-tjanst + .dk-tjanst { border-top: 1px dashed var(--pico-muted-border-color); padding-top: .7rem; }
+.dk-tjanst-huvud { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; }
+.dk-tjanst code { overflow-wrap: anywhere; }
+.dk-knappar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
+.dk-ansprak { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+  font-size: .85rem; border-top: 1px solid var(--pico-muted-border-color); margin-top: .8rem; padding-top: .7rem; }
+.dk-knappar button, .dk-ansprak button { width: auto; margin: 0; min-height: 2.75rem; padding: .35rem .85rem;
+  font-size: .85rem; }
+.dk-upptagen { color: var(--conflict); }
+.dk-delvis { color: var(--conflict); }
+.dk-besked { min-height: 1.4rem; margin: .5rem 0; font-size: .9rem; }
+.dk-besked.fel { color: var(--down); }
+.ollama-form { display: grid; gap: .5rem; margin-top: .75rem; }
+.ollama-form button { width: fit-content; }
+.badge.typ { color: var(--pico-muted-color); border: 1px solid var(--pico-muted-border-color); }
+
+.dk-filter { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; }
+.dk-filter button { width: auto; margin: 0; min-height: 2.75rem; border-radius: 99px; padding: .35rem .85rem;
+  font-size: .85rem; background: transparent; color: var(--pico-primary); border-color: var(--pico-primary); }
+.dk-filter button[aria-pressed="true"] { background: var(--pico-primary); color: var(--pico-primary-inverse); }
+.fj-lista h3 { font-size: 1rem; margin: 0 0 .4rem; }
+.fj-lista h3:not(:first-child) { margin-top: 1.5rem; }
+.dk-ko-dator { font-size: .85rem; margin: .9rem 0 0; color: var(--pico-muted-color); }
+.fj-lista .jobb:first-of-type { margin-top: 0; }
+.badge.slag-processor { color: var(--pico-primary); background: var(--pico-primary-focus); }
+.badge.slag-grafikkort { color: var(--conflict); background: var(--conflict-bg); }
+.badge.slag-sprakmodell { color: var(--docs); background: var(--docs-bg); }

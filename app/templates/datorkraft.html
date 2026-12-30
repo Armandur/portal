@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Datorkraft - Portal</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/modelljobb.css">
+  <link rel="stylesheet" href="/static/datorkraft.css">
+</head>
+<body>
+  <header class="container">
+    <hgroup>
+      <h1>Datorkraft</h1>
+      <p class="muted">Datorerna som räknar åt projekten, och jobben de kör. <a href="/">Till portalen</a></p>
+    </hgroup>
+  </header>
+  <main class="container">
+    <p id="mj-fel" class="notice error" role="alert" hidden></p>
+    <p id="dk-summa" class="dk-summa">Hämtar läget...</p>
+
+    <section>
+      <h2>Datorer</h2>
+      <p id="fj-fel" class="notice error" role="alert" hidden></p>
+      <div id="dk-datorer" class="dk-datorer"><p class="muted">Laddar datorer...</p></div>
+      <p id="dk-besked" class="dk-besked muted" aria-live="polite"></p>
+      <details>
+        <summary>Lägg till modellserver</summary>
+        <form id="dk-form" class="ollama-form">
+          <label>Namn
+            <input name="namn" required placeholder="windows-3080ti"
+                   pattern="[a-z0-9][a-z0-9-]*" maxlength="32">
+          </label>
+          <label>Adress
+            <input name="url" required type="url" placeholder="http://192.168.1.50:11434">
+          </label>
+          <label>Beskrivning
+            <input name="beskrivning" placeholder="Stationära datorn, RTX 3080 Ti">
+          </label>
+          <label>Värd <small class="muted">(valfri - modellservrar på samma värd delar anspråk)</small>
+            <input name="vard" placeholder="rasmus-dator3"
+                   pattern="[a-z0-9][a-z0-9-]*" maxlength="32">
+          </label>
+          <label>Tjänsttyp
+            <select name="typ">
+              <option value="ollama" selected>ollama</option>
+              <option value="whisper">whisper</option>
+            </select>
+          </label>
+          <button type="submit">Lägg till</button>
+        </form>
+      </details>
+      <details>
+        <summary>Så används valet</summary>
+        <p class="muted">Ollama-klienter läser <code>GET /api/ollama/active</code> och får
+          <code>{"name", "url"}</code> tillbaka. Andra typer läses på
+          <code>GET /api/ollama/active/whisper</code>. Växla här, så följer alla med.</p>
+        <p class="muted">Använd den här styr vart nya anrop går. Ett anspråk säger att någon kör på
+          datorn, och det följer inte med när du växlar.</p>
+      </details>
+    </section>
+
+    <section>
+      <h2>Jobb</h2>
+      <div id="dk-filter" class="dk-filter" role="group" aria-label="Visa jobb">
+        <button type="button" data-filter="alla" aria-pressed="true">Alla</button>
+        <button type="button" data-filter="processor" aria-pressed="false">Processor</button>
+        <button type="button" data-filter="grafikkort" aria-pressed="false">Grafikkort</button>
+        <button type="button" data-filter="sprakmodell" aria-pressed="false">Språkmodell</button>
+      </div>
+      <article class="fj-lista">
+        <h3 id="dk-kor-rubrik">Kör nu</h3>
+        <div id="dk-kor"><p class="ep-meta muted">Laddar jobb...</p></div>
+        <h3 id="dk-vantar-rubrik">Väntar</h3>
+        <div id="dk-vantar"><p class="ep-meta muted">Laddar jobb...</p></div>
+      </article>
+      <details>
+        <summary id="dk-avslutade-rubrik">Avslutade</summary>
+        <div id="dk-avslutade"></div>
+      </details>
+    </section>
+    <footer>
+      <small class="muted">Jobben rapporterar med <code>PUT /api/modelljobb/{uuid}</code> och
+        <code>POST /api/modelljobb/{uuid}/preview</code>. Se <a href="/api/docs">API-dokumentationen</a>.</small>
+    </footer>
+  </main>
+
+  <!-- Utanför listan med flit: listan byts ut var 5:e sekund och skulle annars
+       stänga en öppen jämförelse. -->
+  <dialog id="mj-dlg">
+    <article>
+      <header>
+        <button aria-label="Stäng" rel="prev" id="mj-stang"></button>
+        <strong id="mj-dlg-titel"></strong>
+      </header>
+      <div id="mj-dlg-bild"></div>
+      <div class="jamfor" id="mj-dlg-jamfor"></div>
+    </article>
+  </dialog>
+
+  <!-- Val och bekräftelser: slå av en brytare och avbryt ett jobb. -->
+  <dialog id="fj-dlg" aria-labelledby="fj-dlg-titel">
+    <article>
+      <header><strong id="fj-dlg-titel"></strong></header>
+      <p id="fj-dlg-text"></p>
+      <div class="fj-val" id="fj-dlg-val"></div>
+    </article>
+  </dialog>
+
+  <script src="/static/utils.js"></script>
+  <script src="/static/modelljobb.js"></script>
+  <script src="/static/fjarrjobb.js"></script>
+  <script src="/static/datorer.js"></script>
+  <script src="/static/datorkraft.js"></script>
+</body>
+</html>
