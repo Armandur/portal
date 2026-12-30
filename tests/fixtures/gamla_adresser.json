@@ -1,0 +1,928 @@
+[
+ [
+  "GET /api/ollama/active",
+  200,
+  {
+   "name": "tervo2",
+   "url": "http://192.168.1.2:11434"
+  }
+ ],
+ [
+  "GET /api/ollama/active/whisper",
+  503,
+  {
+   "detail": "Ingen whisper-endpoint är aktiv i portalen."
+  }
+ ],
+ [
+  "GET /api/ollama/active/x",
+  404,
+  {
+   "detail": "Okänd tjänsttyp. Välj en av: ollama, whisper."
+  }
+ ],
+ [
+  "POST /api/ollama/endpoints",
+  200,
+  {
+   "name": "dator-ett",
+   "url": "http://10.0.0.1:11434",
+   "description": null,
+   "is_active": false,
+   "stopgap": false,
+   "typ": "ollama",
+   "vard": "dator-ett",
+   "ansprak": null
+  }
+ ],
+ [
+  "POST /api/ollama/endpoints",
+  200,
+  {
+   "name": "tal-ett",
+   "url": "http://10.0.0.1:9010",
+   "description": null,
+   "is_active": true,
+   "stopgap": false,
+   "typ": "whisper",
+   "vard": "dator-ett",
+   "ansprak": null
+  }
+ ],
+ [
+  "POST /api/ollama/active",
+  200,
+  {
+   "name": "dator-ett",
+   "url": "http://10.0.0.1:11434",
+   "description": null,
+   "is_active": true,
+   "stopgap": false,
+   "typ": "ollama",
+   "vard": "dator-ett",
+   "ansprak": null
+  }
+ ],
+ [
+  "GET /api/ollama/endpoints",
+  200,
+  [
+   {
+    "name": "dator-ett",
+    "url": "http://10.0.0.1:11434",
+    "description": null,
+    "is_active": true,
+    "stopgap": false,
+    "typ": "ollama",
+    "vard": "dator-ett",
+    "ansprak": null
+   },
+   {
+    "name": "tervo2",
+    "url": "http://192.168.1.2:11434",
+    "description": "Unraid-servern, RTX 2080 Ti",
+    "is_active": false,
+    "stopgap": false,
+    "typ": "ollama",
+    "vard": "tervo2",
+    "ansprak": null
+   },
+   {
+    "name": "tal-ett",
+    "url": "http://10.0.0.1:9010",
+    "description": null,
+    "is_active": true,
+    "stopgap": false,
+    "typ": "whisper",
+    "vard": "dator-ett",
+    "ansprak": null
+   }
+  ]
+ ],
+ [
+  "GET /api/ollama/endpoints?probe=1",
+  200,
+  [
+   {
+    "name": "dator-ett",
+    "url": "http://10.0.0.1:11434",
+    "description": null,
+    "is_active": true,
+    "stopgap": false,
+    "typ": "ollama",
+    "vard": "dator-ett",
+    "ansprak": null,
+    "up": true,
+    "models": [
+     "m"
+    ],
+    "laddade": [],
+    "version": "1"
+   },
+   {
+    "name": "tervo2",
+    "url": "http://192.168.1.2:11434",
+    "description": "Unraid-servern, RTX 2080 Ti",
+    "is_active": false,
+    "stopgap": false,
+    "typ": "ollama",
+    "vard": "tervo2",
+    "ansprak": null,
+    "up": true,
+    "models": [
+     "m"
+    ],
+    "laddade": [],
+    "version": "1"
+   },
+   {
+    "name": "tal-ett",
+    "url": "http://10.0.0.1:9010",
+    "description": null,
+    "is_active": true,
+    "stopgap": false,
+    "typ": "whisper",
+    "vard": "dator-ett",
+    "ansprak": null
+   }
+  ]
+ ],
+ [
+  "GET /api/ollama/endpoints/dator-ett/claim",
+  200,
+  {
+   "name": "dator-ett",
+   "vard": "dator-ett",
+   "ansprak": null
+  }
+ ],
+ [
+  "POST /api/ollama/endpoints/dator-ett/claim",
+  200,
+  {
+   "name": "dator-ett",
+   "vard": "dator-ett",
+   "ansprak": {
+    "agare": "a1",
+    "till": "tid",
+    "minuter_kvar": "tal",
+    "notis": "n"
+   }
+  }
+ ],
+ [
+  "POST /api/ollama/endpoints/dator-ett/claim",
+  409,
+  {
+   "detail": "a1 har anspråk på värden dator-ett i 10 minuter till."
+  }
+ ],
+ [
+  "DELETE /api/ollama/endpoints/dator-ett/claim?agare=a2",
+  409,
+  {
+   "detail": "Anspråket på värden dator-ett tillhör a1, inte a2."
+  }
+ ],
+ [
+  "DELETE /api/ollama/endpoints/dator-ett/claim?agare=a1",
+  200,
+  {
+   "name": "dator-ett",
+   "vard": "dator-ett",
+   "slapptes": true,
+   "ansprak": null
+  }
+ ],
+ [
+  "DELETE /api/ollama/endpoints/dator-ett",
+  409,
+  {
+   "detail": "Den aktiva endpointen går inte att ta bort - växla till en annan först."
+  }
+ ],
+ [
+  "DELETE /api/ollama/endpoints/tervo2",
+  200,
+  {
+   "status": "borttagen",
+   "name": "tervo2"
+  }
+ ],
+ [
+  "DELETE /api/ollama/endpoints/finns-inte",
+  404,
+  {
+   "detail": "Ingen endpoint med namnet 'finns-inte' finns."
+  }
+ ],
+ [
+  "GET /api/fjarrjobb/brytare",
+  200,
+  {
+   "pa": false,
+   "andrad": null
+  }
+ ],
+ [
+  "PUT /api/fjarrjobb/brytare",
+  200,
+  {
+   "pa": true,
+   "andrad": "tal"
+  }
+ ],
+ [
+  "GET /api/fjarrjobb/brytare",
+  200,
+  {
+   "pa": true,
+   "andrad": "tal"
+  }
+ ],
+ [
+  "PUT /api/fjarrjobb/brytare",
+  403,
+  {
+   "detail": "Anropet kommer från en annan webbplats och får inte styra jobben."
+  }
+ ],
+ [
+  "GET /api/fjarrjobb/dator",
+  200,
+  {
+   "dator": "rasmus-dator3",
+   "svarar": true,
+   "gpu": {
+    "anvant_mb": "tal",
+    "fritt_mb": "tal",
+    "belastning": "tal"
+   },
+   "fel": null,
+   "kontrollerad": "tal"
+  }
+ ],
+ [
+  "PUT /api/modelljobb/jobb-0001",
+  200,
+  {
+   "uuid": "jobb-0001",
+   "beskrivning": "Prov",
+   "projekt": "p",
+   "agare": "a1",
+   "endpoint": "tervo2",
+   "endpointnamn": null,
+   "host": null,
+   "pid": null,
+   "version": null,
+   "start": "tal",
+   "senast": "tal",
+   "sedan": "tal",
+   "tid": "tal",
+   "klar": false,
+   "overgivet": false,
+   "tyst": false,
+   "tyst_grans": "tal",
+   "kvar_sekunder": null,
+   "spar": [
+    {
+     "modell": "m",
+     "klara": "tal",
+     "totalt": "tal",
+     "fran": "tal",
+     "start": null,
+     "slut": null,
+     "prompt": null,
+     "anrop_start": null,
+     "anrop_rubrik": null,
+     "tokens": null,
+     "eval_s": null,
+     "avklippta": "tal",
+     "procent": "tal",
+     "per_enhet": null,
+     "kvar_sekunder": null,
+     "lage": "väntar",
+     "vantar_sekunder": null,
+     "fastnat": false,
+     "tok_per_s": null
+    }
+   ],
+   "fel": [],
+   "aktuell": null,
+   "tog_ansprak": false,
+   "ansprak_konflikt": null,
+   "prompt": null,
+   "notis": true,
+   "notis_lage": null,
+   "previews": []
+  }
+ ],
+ [
+  "PUT /api/modelljobb/jobb-0002",
+  200,
+  {
+   "uuid": "jobb-0002",
+   "beskrivning": "Prov",
+   "projekt": "p",
+   "agare": "a1",
+   "endpoint": "tervo2",
+   "endpointnamn": null,
+   "host": null,
+   "pid": null,
+   "version": null,
+   "start": "tal",
+   "senast": "tal",
+   "sedan": "tal",
+   "tid": "tal",
+   "klar": false,
+   "overgivet": false,
+   "tyst": false,
+   "tyst_grans": "tal",
+   "kvar_sekunder": null,
+   "spar": [
+    {
+     "modell": "m",
+     "klara": "tal",
+     "totalt": "tal",
+     "fran": "tal",
+     "start": null,
+     "slut": null,
+     "prompt": null,
+     "anrop_start": null,
+     "anrop_rubrik": null,
+     "tokens": null,
+     "eval_s": null,
+     "avklippta": "tal",
+     "procent": "tal",
+     "per_enhet": null,
+     "kvar_sekunder": null,
+     "lage": "väntar",
+     "vantar_sekunder": null,
+     "fastnat": false,
+     "tok_per_s": null
+    }
+   ],
+   "fel": [],
+   "aktuell": null,
+   "tog_ansprak": false,
+   "ansprak_konflikt": null,
+   "prompt": null,
+   "notis": true,
+   "notis_lage": null,
+   "previews": [],
+   "fjarr": {
+    "dator": "rasmus-dator3",
+    "lage": "vantar",
+    "kraver_gpu": true,
+    "vantar_pa": null,
+    "logg": [
+     "rad"
+    ],
+    "resultat": null,
+    "gpu": null
+   },
+   "avbryt_begard": null,
+   "konr": "tal",
+   "styr": {
+    "avbryt": false,
+    "brytare_pa": true,
+    "forst_i_kon": true
+   }
+  }
+ ],
+ [
+  "PUT /api/modelljobb/jobb-0003",
+  200,
+  {
+   "uuid": "jobb-0003",
+   "beskrivning": "Prov",
+   "projekt": "p",
+   "agare": "a1",
+   "endpoint": "tervo2",
+   "endpointnamn": null,
+   "host": null,
+   "pid": null,
+   "version": null,
+   "start": "tal",
+   "senast": "tal",
+   "sedan": "tal",
+   "tid": "tal",
+   "klar": false,
+   "overgivet": false,
+   "tyst": false,
+   "tyst_grans": "tal",
+   "kvar_sekunder": null,
+   "spar": [
+    {
+     "modell": "m",
+     "klara": "tal",
+     "totalt": "tal",
+     "fran": "tal",
+     "start": null,
+     "slut": null,
+     "prompt": null,
+     "anrop_start": null,
+     "anrop_rubrik": null,
+     "tokens": null,
+     "eval_s": null,
+     "avklippta": "tal",
+     "procent": "tal",
+     "per_enhet": null,
+     "kvar_sekunder": null,
+     "lage": "väntar",
+     "vantar_sekunder": null,
+     "fastnat": false,
+     "tok_per_s": null
+    }
+   ],
+   "fel": [],
+   "aktuell": null,
+   "tog_ansprak": false,
+   "ansprak_konflikt": null,
+   "prompt": null,
+   "notis": true,
+   "notis_lage": null,
+   "previews": [],
+   "fjarr": {
+    "dator": "ubuntu-ai",
+    "lage": "kor",
+    "kraver_gpu": true,
+    "vantar_pa": null,
+    "logg": [],
+    "resultat": null,
+    "gpu": null
+   },
+   "avbryt_begard": null,
+   "konr": "tal",
+   "styr": {
+    "avbryt": false,
+    "brytare_pa": true,
+    "forst_i_kon": true
+   }
+  }
+ ],
+ [
+  "PUT /api/modelljobb/kort",
+  400,
+  {
+   "detail": "Jobb-id får bara innehålla bokstäver, siffror och bindestreck (8-64 tecken)."
+  }
+ ],
+ [
+  "POST /api/modelljobb/jobb-0001/preview",
+  200,
+  {
+   "id": "tal"
+  }
+ ],
+ [
+  "GET /api/modelljobb",
+  200,
+  {
+   "pagaende": [
+    {
+     "uuid": "jobb-0003",
+     "beskrivning": "Prov",
+     "projekt": "p",
+     "agare": "a1",
+     "endpoint": "tervo2",
+     "endpointnamn": null,
+     "host": null,
+     "pid": null,
+     "version": null,
+     "start": "tal",
+     "senast": "tal",
+     "sedan": "tal",
+     "tid": "tal",
+     "klar": false,
+     "overgivet": false,
+     "tyst": false,
+     "tyst_grans": "tal",
+     "kvar_sekunder": null,
+     "spar": [
+      {
+       "modell": "m",
+       "klara": "tal",
+       "totalt": "tal",
+       "fran": "tal",
+       "start": null,
+       "slut": null,
+       "prompt": null,
+       "anrop_start": null,
+       "anrop_rubrik": null,
+       "tokens": null,
+       "eval_s": null,
+       "avklippta": "tal",
+       "procent": "tal",
+       "per_enhet": null,
+       "kvar_sekunder": null,
+       "lage": "väntar",
+       "vantar_sekunder": null,
+       "fastnat": false,
+       "tok_per_s": null
+      }
+     ],
+     "fel": [],
+     "aktuell": null,
+     "tog_ansprak": false,
+     "ansprak_konflikt": null,
+     "prompt": null,
+     "notis": true,
+     "notis_lage": null,
+     "previews": [],
+     "fjarr": {
+      "dator": "ubuntu-ai",
+      "lage": "kor",
+      "kraver_gpu": true,
+      "vantar_pa": null,
+      "logg": [],
+      "resultat": null,
+      "gpu": null
+     },
+     "avbryt_begard": null,
+     "konr": "tal"
+    },
+    {
+     "uuid": "jobb-0002",
+     "beskrivning": "Prov",
+     "projekt": "p",
+     "agare": "a1",
+     "endpoint": "tervo2",
+     "endpointnamn": null,
+     "host": null,
+     "pid": null,
+     "version": null,
+     "start": "tal",
+     "senast": "tal",
+     "sedan": "tal",
+     "tid": "tal",
+     "klar": false,
+     "overgivet": false,
+     "tyst": false,
+     "tyst_grans": "tal",
+     "kvar_sekunder": null,
+     "spar": [
+      {
+       "modell": "m",
+       "klara": "tal",
+       "totalt": "tal",
+       "fran": "tal",
+       "start": null,
+       "slut": null,
+       "prompt": null,
+       "anrop_start": null,
+       "anrop_rubrik": null,
+       "tokens": null,
+       "eval_s": null,
+       "avklippta": "tal",
+       "procent": "tal",
+       "per_enhet": null,
+       "kvar_sekunder": null,
+       "lage": "väntar",
+       "vantar_sekunder": null,
+       "fastnat": false,
+       "tok_per_s": null
+      }
+     ],
+     "fel": [],
+     "aktuell": null,
+     "tog_ansprak": false,
+     "ansprak_konflikt": null,
+     "prompt": null,
+     "notis": true,
+     "notis_lage": null,
+     "previews": [],
+     "fjarr": {
+      "dator": "rasmus-dator3",
+      "lage": "vantar",
+      "kraver_gpu": true,
+      "vantar_pa": null,
+      "logg": [
+       "rad"
+      ],
+      "resultat": null,
+      "gpu": null
+     },
+     "avbryt_begard": null,
+     "konr": "tal"
+    },
+    {
+     "uuid": "jobb-0001",
+     "beskrivning": "Prov",
+     "projekt": "p",
+     "agare": "a1",
+     "endpoint": "tervo2",
+     "endpointnamn": null,
+     "host": null,
+     "pid": null,
+     "version": null,
+     "start": "tal",
+     "senast": "tal",
+     "sedan": "tal",
+     "tid": "tal",
+     "klar": false,
+     "overgivet": false,
+     "tyst": false,
+     "tyst_grans": "tal",
+     "kvar_sekunder": null,
+     "spar": [
+      {
+       "modell": "m",
+       "klara": "tal",
+       "totalt": "tal",
+       "fran": "tal",
+       "start": null,
+       "slut": null,
+       "prompt": null,
+       "anrop_start": null,
+       "anrop_rubrik": null,
+       "tokens": null,
+       "eval_s": null,
+       "avklippta": "tal",
+       "procent": "tal",
+       "per_enhet": null,
+       "kvar_sekunder": null,
+       "lage": "väntar",
+       "vantar_sekunder": null,
+       "fastnat": false,
+       "tok_per_s": null
+      }
+     ],
+     "fel": [],
+     "aktuell": null,
+     "tog_ansprak": false,
+     "ansprak_konflikt": null,
+     "prompt": null,
+     "notis": true,
+     "notis_lage": null,
+     "previews": [
+      {
+       "id": "tal",
+       "spar": "m",
+       "rubrik": "r",
+       "format": "text",
+       "jamfor": false,
+       "meta": null,
+       "skapad": "tal",
+       "indata": {
+        "text": null,
+        "bild": "/api/modelljobb/jobb-0001/preview/1/indata"
+       },
+       "svar": {
+        "text": "s",
+        "bild": null
+       }
+      }
+     ]
+    }
+   ],
+   "avslutade": []
+  }
+ ],
+ [
+  "GET /api/modelljobb/jobb-0001",
+  200,
+  {
+   "uuid": "jobb-0001",
+   "beskrivning": "Prov",
+   "projekt": "p",
+   "agare": "a1",
+   "endpoint": "tervo2",
+   "endpointnamn": null,
+   "host": null,
+   "pid": null,
+   "version": null,
+   "start": "tal",
+   "senast": "tal",
+   "sedan": "tal",
+   "tid": "tal",
+   "klar": false,
+   "overgivet": false,
+   "tyst": false,
+   "tyst_grans": "tal",
+   "kvar_sekunder": null,
+   "spar": [
+    {
+     "modell": "m",
+     "klara": "tal",
+     "totalt": "tal",
+     "fran": "tal",
+     "start": null,
+     "slut": null,
+     "prompt": null,
+     "anrop_start": null,
+     "anrop_rubrik": null,
+     "tokens": null,
+     "eval_s": null,
+     "avklippta": "tal",
+     "procent": "tal",
+     "per_enhet": null,
+     "kvar_sekunder": null,
+     "lage": "väntar",
+     "vantar_sekunder": null,
+     "fastnat": false,
+     "tok_per_s": null
+    }
+   ],
+   "fel": [],
+   "aktuell": null,
+   "tog_ansprak": false,
+   "ansprak_konflikt": null,
+   "prompt": null,
+   "notis": true,
+   "notis_lage": null,
+   "previews": [
+    {
+     "id": "tal",
+     "spar": "m",
+     "rubrik": "r",
+     "format": "text",
+     "jamfor": false,
+     "meta": null,
+     "skapad": "tal",
+     "indata": {
+      "text": null,
+      "bild": "/api/modelljobb/jobb-0001/preview/1/indata"
+     },
+     "svar": {
+      "text": "s",
+      "bild": null
+     }
+    }
+   ]
+  }
+ ],
+ [
+  "GET /api/modelljobb/jobb-0001/preview/1/indata",
+  200,
+  "image/jpeg"
+ ],
+ [
+  "POST /api/modelljobb/jobb-0002/avbryt",
+  200,
+  {
+   "uuid": "jobb-0002",
+   "beskrivning": "Prov",
+   "projekt": "p",
+   "agare": "a1",
+   "endpoint": "tervo2",
+   "endpointnamn": null,
+   "host": null,
+   "pid": null,
+   "version": null,
+   "start": "tal",
+   "senast": "tal",
+   "sedan": "tal",
+   "tid": "tal",
+   "klar": false,
+   "overgivet": false,
+   "tyst": false,
+   "tyst_grans": "tal",
+   "kvar_sekunder": null,
+   "spar": [
+    {
+     "modell": "m",
+     "klara": "tal",
+     "totalt": "tal",
+     "fran": "tal",
+     "start": null,
+     "slut": null,
+     "prompt": null,
+     "anrop_start": null,
+     "anrop_rubrik": null,
+     "tokens": null,
+     "eval_s": null,
+     "avklippta": "tal",
+     "procent": "tal",
+     "per_enhet": null,
+     "kvar_sekunder": null,
+     "lage": "väntar",
+     "vantar_sekunder": null,
+     "fastnat": false,
+     "tok_per_s": null
+    }
+   ],
+   "fel": [],
+   "aktuell": null,
+   "tog_ansprak": false,
+   "ansprak_konflikt": null,
+   "prompt": null,
+   "notis": true,
+   "notis_lage": null,
+   "previews": [],
+   "fjarr": {
+    "dator": "rasmus-dator3",
+    "lage": "vantar",
+    "kraver_gpu": true,
+    "vantar_pa": null,
+    "logg": [
+     "rad"
+    ],
+    "resultat": null,
+    "gpu": null
+   },
+   "avbryt_begard": "tal",
+   "konr": "tal"
+  }
+ ],
+ [
+  "POST /api/modelljobb/jobb-0001/avbryt",
+  409,
+  {
+   "detail": "Jobbet är redan klart eller går inte att avbryta härifrån."
+  }
+ ],
+ [
+  "PUT /api/modelljobb/jobb-0001",
+  200,
+  {
+   "uuid": "jobb-0001",
+   "beskrivning": "Prov",
+   "projekt": "p",
+   "agare": "a1",
+   "endpoint": "tervo2",
+   "endpointnamn": null,
+   "host": null,
+   "pid": null,
+   "version": null,
+   "start": "tal",
+   "senast": "tal",
+   "sedan": "tal",
+   "tid": "tal",
+   "klar": true,
+   "overgivet": false,
+   "tyst": false,
+   "tyst_grans": "tal",
+   "kvar_sekunder": null,
+   "spar": [
+    {
+     "modell": "m",
+     "klara": "tal",
+     "totalt": "tal",
+     "fran": "tal",
+     "start": null,
+     "slut": null,
+     "prompt": null,
+     "anrop_start": null,
+     "anrop_rubrik": null,
+     "tokens": null,
+     "eval_s": null,
+     "avklippta": "tal",
+     "procent": "tal",
+     "per_enhet": null,
+     "kvar_sekunder": null,
+     "lage": "väntar",
+     "vantar_sekunder": null,
+     "fastnat": false,
+     "tok_per_s": null
+    }
+   ],
+   "fel": [],
+   "aktuell": null,
+   "tog_ansprak": false,
+   "ansprak_konflikt": null,
+   "prompt": null,
+   "notis": true,
+   "notis_lage": null,
+   "previews": [
+    {
+     "id": "tal",
+     "spar": "m",
+     "rubrik": "r",
+     "format": "text",
+     "jamfor": false,
+     "meta": null,
+     "skapad": "tal",
+     "indata": {
+      "text": null,
+      "bild": "/api/modelljobb/jobb-0001/preview/1/indata"
+     },
+     "svar": {
+      "text": "s",
+      "bild": null
+     }
+    }
+   ]
+  }
+ ],
+ [
+  "DELETE /api/modelljobb/jobb-0001",
+  200,
+  {
+   "status": "borttaget",
+   "uuid": "jobb-0001"
+  }
+ ],
+ [
+  "GET /api/modelljobb/jobb-0001",
+  404,
+  {
+   "detail": "Jobbet finns inte."
+  }
+ ],
+ [
+  "GET /api/modelljobb/klient.py",
+  200,
+  "python"
+ ]
+]
