@@ -1,12 +1,14 @@
 """Två datorer med var sin brytare och kö. Datorn `prov-gpu` är påhittad."""
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import config, modelljobb, ollama
+from app import config, datorlage, modelljobb, ollama
 from app import database as db
 from app.main import app
 
@@ -27,6 +29,7 @@ class FleraDatorerTest(unittest.TestCase):
             conn.execute(
                 "INSERT INTO datorer (namn, maskinvara, tar_fjarrjobb, ssh_alias)"
                 " VALUES (?, 'Påhittad provdator', 1, ?)", (PROV, PROV))
+        datorlage._lagen.clear()
         self.client = TestClient(app)
 
     def tearDown(self):
@@ -98,6 +101,24 @@ class FleraDatorerTest(unittest.TestCase):
         self.assertFalse(self._put("jobb-prvn", PROV)["styr"]["avbryt"])
         self.assertFalse(self._put("jobb-d3kr", D3, "kor")["styr"]["avbryt"])
         self.assertTrue(self._las(D3)["pa"])
+
+    def test_lage_per_dator_med_egen_cache(self):
+        svar = subprocess.CompletedProcess([], 0, "100, 200, 3\r\nCPU=4\r\nMEM=2048,1024\r\n", "")
+        with patch.object(datorlage.subprocess, "run", return_value=svar) as run:
+            d3 = self.client.get("/api/fjarrjobb/dator").json()
+            prov = self.client.get("/api/fjarrjobb/dator", params={"dator": PROV}).json()
+            self.client.get("/api/fjarrjobb/dator", params={"dator": PROV})
+        self.assertEqual((d3["dator"], prov["dator"]), (D3, PROV))
+        self.assertEqual([a.args[0][-2] for a in run.call_args_list], [D3, PROV])
+        self.assertEqual(datorlage.las(PROV)["processor"], {"belastning": 4})
+        self.assertEqual(datorlage.las(PROV)["minne"], {"totalt_mb": 2, "ledigt_mb": 1})
+
+    def test_tervo2_och_okand_dator_fragas_aldrig(self):
+        with patch.object(datorlage.subprocess, "run") as run:
+            for namn in ("tervo2", "rasmus-laptop3", "ubuntu-ai", ""):
+                svar = self.client.get("/api/fjarrjobb/dator", params={"dator": namn})
+                self.assertEqual(svar.status_code, 404, namn)
+        self.assertFalse(run.called)
 
 
 if __name__ == "__main__":

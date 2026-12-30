@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import config, fjarrjobb, modelljobb, modelljobb_notis, ollama
+from app import config, datorlage, fjarrjobb, modelljobb, modelljobb_notis, ollama
 from app import database as db
 from app.main import app
 
@@ -29,7 +29,7 @@ class FjarrjobbRouteTest(unittest.TestCase):
         db.init_db()
         ollama.ensure_seed()
         modelljobb.init_schema()
-        fjarrjobb._senaste = None
+        datorlage._lagen.clear()
         self.client = TestClient(app)
 
     def tearDown(self):
@@ -231,7 +231,7 @@ class FjarrjobbRouteTest(unittest.TestCase):
 
     def _dator(self, kod=0, ut="6790, 5295, 13\r\n", fel=None):
         svar = subprocess.CompletedProcess([], kod, ut, "fel från ssh")
-        with patch.object(fjarrjobb.subprocess, "run", side_effect=fel, return_value=svar) as run:
+        with patch.object(datorlage.subprocess, "run", side_effect=fel, return_value=svar) as run:
             r = self.client.get("/api/fjarrjobb/dator")
         self.assertEqual(r.status_code, 200, r.text)
         return r.json(), run
@@ -244,15 +244,15 @@ class FjarrjobbRouteTest(unittest.TestCase):
         self.assertEqual((argv[0], argv[-2]), ("ssh", "rasmus-dator3"))
         self.assertTrue(argv[-1].startswith("nvidia-smi --query-gpu="))
         self.assertLessEqual(run.call_args.kwargs["timeout"], 10)
-        self.assertGreaterEqual(fjarrjobb.CACHE_SEKUNDER, 10)
+        self.assertGreaterEqual(datorlage.CACHE_SEKUNDER, 10)
         self.assertFalse(self._dator()[1].called)
-        fjarrjobb._senaste["kontrollerad"] -= fjarrjobb.CACHE_SEKUNDER
+        datorlage._lagen["rasmus-dator3"]["svar"]["kontrollerad"] -= datorlage.CACHE_SEKUNDER
         self.assertTrue(self._dator()[1].called)
 
     def test_datorn_ar_avstangd(self):
         for fel in ({"kod": 255}, {"fel": subprocess.TimeoutExpired("ssh", 8)}, {"fel": OSError("ssh saknas")}):
             with self.subTest(fel=fel):
-                fjarrjobb._senaste = None
+                datorlage._lagen.clear()
                 svar, _ = self._dator(**fel)
                 self.assertFalse(svar["svarar"])
                 self.assertIsNone(svar["gpu"])
@@ -262,12 +262,15 @@ class FjarrjobbRouteTest(unittest.TestCase):
     def test_datorn_svarar_utan_lasbart_grafikkort(self):
         svar, _ = self._dator(kod=1, ut="nvidia-smi: not recognized")
         self.assertEqual((svar["svarar"], svar["gpu"]), (True, None))
-        fjarrjobb._senaste = None
+        datorlage._lagen.clear()
         svar, _ = self._dator(ut="100, 200, [N/A]\n")
         self.assertEqual(svar["gpu"], {"anvant_mb": 100, "fritt_mb": 200, "belastning": None})
 
     def test_samtidig_fraga_vantar_inte(self):
-        with fjarrjobb._las:
+        self._dator()
+        post = datorlage._lagen["rasmus-dator3"]
+        post["svar"] = None
+        with post["las"]:
             svar, run = self._dator()
         self.assertIsNone(svar["svarar"])
         self.assertFalse(run.called)

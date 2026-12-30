@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app import fjarrjobb
+from app import datorlage, fjarrjobb
 
 router = APIRouter(prefix="/api/fjarrjobb")
 
@@ -56,6 +56,13 @@ def satt_brytare(payload: BrytareIn):
     return _med_dator(payload.dator, lage)
 
 
+# Fälten den här adressen hade före processor och minne. De får inte bli fler.
+_DATORFALT = ("dator", "svarar", "gpu", "fel", "kontrollerad")
+
+
 @router.get("/dator")
-def dator():
-    return fjarrjobb.dator_lage()
+def dator(dator: str | None = None):
+    lage = datorlage.las(fjarrjobb.DATOR if dator is None else dator)
+    if lage is None:
+        raise HTTPException(404, "Portalen läser inte den datorns läge.")
+    return {k: lage[k] for k in _DATORFALT}
