@@ -23,6 +23,7 @@ import re
 import sqlite3
 import urllib.error
 import urllib.request
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 
 from app.database import get_conn
@@ -280,10 +281,19 @@ def delete_endpoint(name: str) -> bool:
     return True
 
 
-def vard_for(name: str) -> str:
+def _koppling(conn: sqlite3.Connection | None):
+    """Anroparens transaktion när den finns, annars en egen.
+
+    Den som redan håller skrivlåset måste ta anspråket på samma anslutning.
+    En ny anslutning skulle vänta på låset tills den gav upp.
+    """
+    return nullcontext(conn) if conn else get_conn()
+
+
+def vard_for(name: str, conn: sqlite3.Connection | None = None) -> str:
     """Värden en endpoint pekar på. Anspråken gäller värden."""
     name = validate_name(name)
-    with get_conn() as conn:
+    with _koppling(conn) as conn:
         row = conn.execute(
             "SELECT vard FROM ollama_endpoints WHERE name = ?", (name,)
         ).fetchone()
@@ -292,24 +302,25 @@ def vard_for(name: str) -> str:
     return row["vard"]
 
 
-def _las_vard(vard: str) -> dict | None:
-    with get_conn() as conn:
+def _las_vard(vard: str, conn: sqlite3.Connection | None = None) -> dict | None:
+    with _koppling(conn) as conn:
         row = conn.execute(
             "SELECT * FROM ollama_vardar WHERE name = ?", (vard,)
         ).fetchone()
     return _ansprak(row)
 
 
-def las_ansprak(name: str) -> dict | None:
+def las_ansprak(name: str, conn: sqlite3.Connection | None = None) -> dict | None:
     """Anspråket på endpointens värd. Ren databasläsning, ingen nätverkstrafik.
 
     En session som frågar "är någon igång?" före varje batch ska inte betala
     en rundtur till ollama-värden för svaret.
     """
-    return _las_vard(vard_for(name))
+    return _las_vard(vard_for(name, conn), conn)
 
 
-def gor_ansprak(name: str, agare: str, minuter: int, notis: str | None = None) -> dict:
+def gor_ansprak(name: str, agare: str, minuter: int, notis: str | None = None,
+                conn: sqlite3.Connection | None = None) -> dict:
     """Tar anspråk på endpointens värd. Skriver över ett utgånget anspråk.
 
     Ett levande anspråk från någon annan avvisas - inte för att spärra
@@ -317,7 +328,7 @@ def gor_ansprak(name: str, agare: str, minuter: int, notis: str | None = None) -
     än en som får veta att den ska vänta. Anspråket gäller alla endpoints
     på samma värd.
     """
-    vard = vard_for(name)
+    vard = vard_for(name, conn)
     agare = (agare or "").strip()
     if not agare:
         raise OllamaError("Anspråket behöver en ägare - vem är det som kör?")
@@ -328,7 +339,7 @@ def gor_ansprak(name: str, agare: str, minuter: int, notis: str | None = None) -
             f"Anspråket måste gälla mellan 1 och {MAX_ANSPRAK_MINUTER} minuter."
         )
 
-    befintligt = _las_vard(vard)
+    befintligt = _las_vard(vard, conn)
     if befintligt and befintligt["agare"] != agare:
         raise AnsprakUpptaget(
             f"{befintligt['agare']} har anspråk på värden {vard} i "
@@ -336,8 +347,8 @@ def gor_ansprak(name: str, agare: str, minuter: int, notis: str | None = None) -
         )
 
     till = (datetime.now(timezone.utc) + timedelta(minutes=minuter)).isoformat()
-    with get_conn() as conn:
-        conn.execute(
+    with _koppling(conn) as c:
+        c.execute(
             "INSERT INTO ollama_vardar"
             " (name, claimed_by, claimed_until, claim_note, updated_at)"
             " VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET"
@@ -345,21 +356,22 @@ def gor_ansprak(name: str, agare: str, minuter: int, notis: str | None = None) -
             " claim_note = excluded.claim_note, updated_at = excluded.updated_at",
             (vard, agare, till, (notis or "").strip() or None, _now()),
         )
-    return _las_vard(vard)
+    return _las_vard(vard, conn)
 
 
-def slapp_ansprak(name: str, agare: str | None = None) -> bool:
+def slapp_ansprak(name: str, agare: str | None = None,
+                  conn: sqlite3.Connection | None = None) -> bool:
     """Släpper anspråket på endpointens värd. Med ägare släpps bara det egna."""
-    vard = vard_for(name)
-    befintligt = _las_vard(vard)
+    vard = vard_for(name, conn)
+    befintligt = _las_vard(vard, conn)
     if befintligt is None:
         return False
     if agare and befintligt["agare"] != agare:
         raise AnsprakUpptaget(
             f"Anspråket på värden {vard} tillhör {befintligt['agare']}, inte {agare}."
         )
-    with get_conn() as conn:
-        conn.execute(
+    with _koppling(conn) as c:
+        c.execute(
             "UPDATE ollama_vardar SET claimed_by = NULL, claimed_until = NULL,"
             " claim_note = NULL, updated_at = ? WHERE name = ?",
             (_now(), vard),

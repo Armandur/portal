@@ -48,7 +48,10 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   de gamla kolumnerna på endpointraden, som ligger kvar oanvända.
 - `app/modelljobb.py` - förlopp, beräknad sluttid och previews för
   körningar mot modeller (/modelljobb). Klienten skickar hela jobbets läge
-  som ögonblicksbild (`PUT /api/modelljobb/{uuid}`), och portalen flyttar
+  som ögonblicksbild (`PUT /api/modelljobb/{uuid}`). En rapport med äldre
+  `skickad` än den sparade avvisas tyst, och `klar` går aldrig tillbaka till
+  falskt. Kontroll, anspråk och skrivning sker under samma skrivlås, så
+  `ollama`-funktionerna tar anslutningen som argument där. Portalen flyttar
   klientens tider med skillnaden mellan klockorna. Jobb mot en endpoint i
   växlaren (namn eller URL) tar och förlänger dess anspråk vid varje
   rapport och släpper det när jobbet blir klart, men bara om jobbet självt

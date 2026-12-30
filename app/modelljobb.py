@@ -1,7 +1,8 @@
 """Modelljobb: förlopp, beräknad sluttid och previews för körningar mot modeller.
 
 Klienten skickar hela sitt läge som en ögonblicksbild (`spara`), nyckad på ett
-uuid den själv skapat. Senaste skrivning vinner, så klienten kan strypa fritt.
+uuid den själv skapat, så klienten kan strypa fritt. Senaste skrivning vinner,
+utom när rapporten bevisligen är äldre än den sparade (se `_for_gammal`).
 Portalen stämplar mottagningstiden själv och flyttar klientens tider med
 skillnaden mellan klockorna, så en maskin med fel klocka ger ändå rätt takt.
 
@@ -46,7 +47,8 @@ CREATE TABLE IF NOT EXISTS modelljobb (
     ansprak_konflikt TEXT,
     prompt TEXT,
     notis INTEGER NOT NULL DEFAULT 1,
-    notis_lage TEXT
+    notis_lage TEXT,
+    skickad REAL
 );
 
 CREATE TABLE IF NOT EXISTS modelljobb_preview (
@@ -112,6 +114,8 @@ def init_schema() -> None:
         # Kolumner som kom till efter första versionen.
         _ensure_column(conn, "modelljobb", "notis", "INTEGER NOT NULL DEFAULT 1")
         _ensure_column(conn, "modelljobb", "notis_lage", "TEXT")
+        # Klientens egen klocka för den sparade rapporten, oskiftad.
+        _ensure_column(conn, "modelljobb", "skickad", "REAL")
         _ensure_column(conn, "modelljobb_preview", "meta", "TEXT")
         fjarrjobb.init_schema(conn)
         conn.commit()
@@ -144,23 +148,23 @@ def _endpointnamn(endpoint: str | None) -> str | None:
     return next((e["name"] for e in endpoints if e["url"] == url), None)
 
 
-def _forlang_ansprak(namn: str, agare: str, notis: str) -> bool:
+def _forlang_ansprak(namn: str, agare: str, notis: str, conn: sqlite3.Connection) -> bool:
     """Tar eller förlänger anspråket, men kortar aldrig ett längre eget.
 
     Svarar True när det inte fanns något eget anspråk innan, alltså när
     jobbet självt tog det.
     """
-    befintligt = ollama.las_ansprak(namn)
+    befintligt = ollama.las_ansprak(namn, conn)
     eget = bool(befintligt and befintligt["agare"] == agare)
     minuter = max(ANSPRAK_MINUTER, befintligt["minuter_kvar"]) if eget else ANSPRAK_MINUTER
-    ollama.gor_ansprak(namn, agare, minuter, notis)
+    ollama.gor_ansprak(namn, agare, minuter, notis, conn)
     return not eget
 
 
-def _hantera_ansprak(data: dict, tidigare: sqlite3.Row | None) -> tuple[bool, str | None]:
+def _hantera_ansprak(data: dict, tidigare: sqlite3.Row | None, namn: str | None,
+                     conn: sqlite3.Connection) -> tuple[bool, str | None]:
     """Returnerar (tog_ansprak, konflikt) för jobbraden."""
     tog = bool(tidigare["tog_ansprak"]) if tidigare else False
-    namn = _endpointnamn(data["endpoint"])
     agare = data["agare"]
     if not namn or not agare:
         return tog, None
@@ -169,7 +173,7 @@ def _hantera_ansprak(data: dict, tidigare: sqlite3.Row | None) -> tuple[bool, st
         # som ska leva vidare efter det här jobbet.
         if tog:
             try:
-                ollama.slapp_ansprak(namn, agare)
+                ollama.slapp_ansprak(namn, agare, conn)
             except ollama.AnsprakUpptaget as exc:
                 # Någon annan har tagit över, och då är det inte vårt att släppa.
                 logger.info("Släppte inte anspråket på %s: %s", namn, exc)
@@ -178,10 +182,32 @@ def _hantera_ansprak(data: dict, tidigare: sqlite3.Row | None) -> tuple[bool, st
         # Ett köande jobb använder inte grafikkortet och ska inte hålla det.
         return tog, None
     try:
-        tog_nu = _forlang_ansprak(namn, agare, data["beskrivning"])
+        tog_nu = _forlang_ansprak(namn, agare, data["beskrivning"], conn)
     except ollama.AnsprakUpptaget as exc:
         return tog, str(exc)
     return tog or tog_nu, None
+
+
+def _for_gammal(data: dict, tidigare: sqlite3.Row | None) -> bool:
+    """En sen rapport som inte får skriva över den sparade.
+
+    Klienten väntar bara 2 s på svar, men portalen kan spara rapporten långt
+    senare. `skickad` jämförs rakt av, eftersom båda kommer från samma klocka.
+    Ett klart jobb blir aldrig pågående igen, inte heller utan `skickad`.
+    """
+    if tidigare is None:
+        return False
+    if tidigare["klar"] and not data["klar"]:
+        return True
+    ny, sparad = data.get("skickad"), tidigare["skickad"]
+    return ny is not None and sparad is not None and ny < sparad
+
+
+def _svar(uuid: str, fjarr: dict | None) -> dict:
+    jobb = hamta(uuid)
+    if fjarr:
+        jobb["styr"] = fjarrjobb.styr(uuid, fjarr["dator"])
+    return jobb
 
 
 def spara(uuid: str, data: dict) -> dict:
@@ -205,15 +231,21 @@ def spara(uuid: str, data: dict) -> dict:
     fel = [{**f, "tid": flytta(f.get("tid")) or nu} for f in data["fel"][-20:]]
 
     fjarr = data.get("fjarr")
+    namn = _endpointnamn(data["endpoint"])
     with get_conn() as conn:
+        # Skrivlåset före läsningen, så två rapporter inte kan gå om varandra.
+        conn.execute("BEGIN IMMEDIATE")
         tidigare = conn.execute("SELECT * FROM modelljobb WHERE uuid = ?", (uuid,)).fetchone()
+        if _for_gammal(data, tidigare):
+            conn.rollback()
+            return _svar(uuid, fjarr)
         start = flytta(data.get("start")) or (tidigare["start"] if tidigare else nu)
-        tog, konflikt = _hantera_ansprak(data, tidigare)
+        tog, konflikt = _hantera_ansprak(data, tidigare, namn, conn)
         conn.execute(
             """INSERT INTO modelljobb (uuid, beskrivning, projekt, agare, endpoint, host,
                    pid, version, start, senast, klar, spar, fel, aktuell, tog_ansprak,
-                   ansprak_konflikt, prompt, notis, fjarr, konr)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                   ansprak_konflikt, prompt, notis, fjarr, skickad, konr)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                    (SELECT COALESCE(MAX(konr), 0) + 1 FROM modelljobb))
                ON CONFLICT(uuid) DO UPDATE SET
                    beskrivning = excluded.beskrivning, projekt = excluded.projekt,
@@ -225,6 +257,7 @@ def spara(uuid: str, data: dict) -> dict:
                    ansprak_konflikt = excluded.ansprak_konflikt,
                    prompt = excluded.prompt, notis = excluded.notis,
                    fjarr = excluded.fjarr,
+                   skickad = COALESCE(excluded.skickad, modelljobb.skickad),
                    konr = COALESCE(modelljobb.konr, excluded.konr)""",
             (
                 uuid, data["beskrivning"], data.get("projekt"), data.get("agare"),
@@ -234,12 +267,11 @@ def spara(uuid: str, data: dict) -> dict:
                 json.dumps(data.get("aktuell"), ensure_ascii=False) if data.get("aktuell") else None,
                 int(tog), konflikt, data.get("prompt"), int(data.get("notis", True)),
                 json.dumps(fjarr, ensure_ascii=False) if fjarr else None,
+                data.get("skickad"),
             ),
         )
-    jobb = hamta(uuid)
+    jobb = _svar(uuid, fjarr)
     modelljobb_notis.efter_rapport(jobb, var_klar=bool(tidigare and tidigare["klar"]))
-    if fjarr:
-        jobb["styr"] = fjarrjobb.styr(uuid, fjarr["dator"])
     return jobb
 
 
