@@ -1,6 +1,7 @@
 """SQLite-lager: anslutning, schema och CRUD för tjänster, reservationer
 och delningar (svc share)."""
 
+import logging
 import re
 import shutil
 import sqlite3
@@ -8,7 +9,13 @@ from datetime import datetime, timedelta, timezone
 
 from app.config import DB_PATH, SHARE_DIR
 
+logger = logging.getLogger(__name__)
+
 _SLUG_RE = re.compile(r"^[a-z0-9-]+$")
+
+# Så länge väntar en skrivare på en annan. Standardvärdet 5 s räckte inte när
+# maskinen var överlastad. Längre än så bör inte en trådpoolstråd stå still.
+BUSY_TIMEOUT = 20.0
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS services (
@@ -83,9 +90,25 @@ CREATE TABLE IF NOT EXISTS themes (
 
 
 def get_conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=BUSY_TIMEOUT)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _byt_till_wal(conn: sqlite3.Connection) -> None:
+    """I WAL-läget kan alla läsa medan en skrivning pågår.
+
+    Läget sparas i databasfilen. `synchronous` står kvar på FULL, så ett
+    strömavbrott tappar inga kvitterade svar. Går bytet inte nu startar
+    portalen ändå och försöker vid nästa start.
+    """
+    try:
+        lage = conn.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+    except sqlite3.OperationalError as exc:
+        logger.warning("Databasen är upptagen och bytte inte till WAL: %s", exc)
+        return
+    if lage != "wal":
+        logger.warning("Databasen bytte inte till WAL utan står kvar i %s.", lage)
 
 
 def _ensure_column(conn: sqlite3.Connection, table: str, column: str, decl: str) -> None:
@@ -126,7 +149,9 @@ def _flytta_ansprak_till_vard(conn: sqlite3.Connection) -> None:
     flytten är kolumnerna tomma, så nästa start har inget att flytta.
     """
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(ollama_endpoints)")}
-    if "claimed_by" not in cols:
+    if "claimed_by" not in cols or not conn.execute(
+        "SELECT 1 FROM ollama_endpoints WHERE claimed_by IS NOT NULL"
+    ).fetchone():
         return
     conn.execute(
         "INSERT OR IGNORE INTO ollama_vardar"
@@ -144,6 +169,7 @@ def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = get_conn()
     try:
+        _byt_till_wal(conn)
         conn.executescript(_SCHEMA)
         _migrate_port_nullable(conn)
         _ensure_column(conn, "services", "kind", "TEXT DEFAULT 'ephemeral'")
@@ -157,7 +183,9 @@ def init_db() -> None:
         # Tjänsttyp i växlaren. Raderna från före typen är alla ollama.
         _ensure_column(conn, "ollama_endpoints", "typ", "TEXT NOT NULL DEFAULT 'ollama'")
         _ensure_column(conn, "ollama_endpoints", "vard", "TEXT")
-        conn.execute("UPDATE ollama_endpoints SET vard = name WHERE vard IS NULL")
+        # Skriv bara när något saknas, så starten inte väntar på andras lås.
+        if conn.execute("SELECT 1 FROM ollama_endpoints WHERE vard IS NULL").fetchone():
+            conn.execute("UPDATE ollama_endpoints SET vard = name WHERE vard IS NULL")
         _flytta_ansprak_till_vard(conn)
         conn.commit()
     finally:
