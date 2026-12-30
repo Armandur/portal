@@ -26,7 +26,7 @@
     <p id="shares-empty" tabindex="-1" {% if total %}hidden{% endif %}>Det finns inga aktiva delningar.</p>
     <div id="share-groups">
       {% for project, shares in groups %}
-      <section class="share-group" data-project="{{ project or 'Utan projekt' }}" aria-labelledby="share-group-{{ loop.index }}">
+      <section class="share-group" data-group-key="{{ project or '' }}" data-project="{{ project or 'Utan projekt' }}" aria-labelledby="share-group-{{ loop.index }}">
         <h2 id="share-group-{{ loop.index }}">{{ project or 'Utan projekt' }}</h2>
         <table class="share-table" role="table" aria-labelledby="share-group-{{ loop.index }}">
           <colgroup>
@@ -46,7 +46,7 @@
             <tr data-uid="{{ share.uid }}" role="row"{% if loop.index > 25 %} hidden{% endif %}>
               <td class="share-select" role="cell">
                 <label>
-                  <input type="checkbox" aria-label="Markera {{ share.title }}">
+                  <input type="checkbox" autocomplete="off" aria-label="Markera {{ share.title }}">
                 </label>
               </td>
               <td class="share-details" role="cell">
@@ -88,6 +88,7 @@
       <article>
         <h2 id="share-dialog-title"></h2>
         <p id="share-dialog-item"></p>
+        <ul id="share-dialog-items" aria-label="Delningar som tas bort" tabindex="0" hidden></ul>
         <p id="share-dialog-description"></p>
         <form id="share-dialog-form">
           <div class="shares-quick" id="share-quick" aria-label="Snabbval" hidden>

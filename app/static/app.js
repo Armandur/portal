@@ -182,7 +182,7 @@ function renderShares(shares) {
     <li><a href="${escapeHtml(share.url)}">${escapeHtml(share.description?.trim() || share.filename)}</a></li>`
   ).join("");
   return `${links ? `<ul class="share-summary">${links}</ul>` : ""}
-    <a href="/delningar">Alla delningar (${shares.length})</a>`;
+    <a class="share-all-link" href="/delningar">Alla delningar (${shares.length})</a>`;
 }
 
 function renderUnregistered(ports) {

@@ -17,6 +17,40 @@ from fastapi.testclient import TestClient
 
 from app import database as db, delningar
 from app.main import app
+from app.routes import delningar as share_routes
+
+
+class TimeLeftTest(unittest.TestCase):
+    def test_hela_tider_visas_efter_nagra_minuter(self):
+        started = datetime(2026, 12, 30, 12, tzinfo=timezone.utc)
+        for minutes in (0, 1, 5):
+            for duration, label in ((4320, "3 dagar"), (120, "2 timmar")):
+                with self.subTest(age_minutes=minutes, ttl=duration):
+                    with patch.object(share_routes, "datetime", wraps=datetime) as clock:
+                        clock.now.return_value = started + timedelta(minutes=minutes)
+                        expires = (started + timedelta(minutes=duration)).isoformat()
+                        self.assertEqual(share_routes._time_left(expires), f"går ut om {label}")
+
+    def test_avrundning_kring_enhetsgranser(self):
+        now = datetime(2026, 12, 30, 12, tzinfo=timezone.utc)
+        cases = (
+            (0, "har gått ut"),
+            (1, "går ut om 1 minut"),
+            (89, "går ut om 1 minut"),
+            (90, "går ut om 2 minuter"),
+            (59 * 60 + 29, "går ut om 59 minuter"),
+            (59 * 60 + 30, "går ut om 1 timme"),
+            (23 * 3600 + 29 * 60 + 59, "går ut om 23 timmar"),
+            (23 * 3600 + 30 * 60, "går ut om 1 dag"),
+            (36 * 3600 - 1, "går ut om 1 dag"),
+            (36 * 3600, "går ut om 2 dagar"),
+        )
+        with patch.object(share_routes, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = now
+            for seconds, label in cases:
+                with self.subTest(seconds=seconds):
+                    expires = (now + timedelta(seconds=seconds)).isoformat()
+                    self.assertEqual(share_routes._time_left(expires), label)
 
 
 class DelningarTest(unittest.TestCase):

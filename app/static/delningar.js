@@ -10,6 +10,7 @@ const shareDialog = document.getElementById("share-dialog");
 const shareForm = document.getElementById("share-dialog-form");
 const shareDialogTitle = document.getElementById("share-dialog-title");
 const shareDialogItem = document.getElementById("share-dialog-item");
+const shareDialogItems = document.getElementById("share-dialog-items");
 const shareDialogDescription = document.getElementById("share-dialog-description");
 const shareConfirm = document.getElementById("share-dialog-confirm");
 const shareDays = document.getElementById("share-days");
@@ -17,7 +18,8 @@ const shareQuick = document.getElementById("share-quick");
 const shareCancel = document.getElementById("share-dialog-cancel");
 
 const pageSize = 25;
-const pageLimits = new WeakMap();
+const pageLimits = new Map(history.state?.shareLimits ?? []);
+const selectedShares = new Set();
 let pendingAction;
 let saving = false;
 
@@ -37,7 +39,7 @@ function shareStatus(message) {
 }
 
 function selectedRows() {
-  return Array.from(shareGroups.querySelectorAll("input:checked"), (box) => box.closest("tr"));
+  return [...selectedShares];
 }
 
 function updateShareSelection() {
@@ -47,28 +49,34 @@ function updateShareSelection() {
   updateShareFeedback();
 }
 
-function filterShares() {
+function filterShares(returnUid) {
   const terms = shareSearch.value.toLocaleLowerCase("sv").trim().split(/\s+/).filter(Boolean);
   let total = 0;
   let found = 0;
   let shown = 0;
   for (const group of shareGroups.querySelectorAll(".share-group")) {
-    let matches = 0;
-    const limit = pageLimits.get(group) ?? pageSize;
-    for (const row of group.querySelectorAll("tbody tr")) {
+    const rows = [...group.querySelectorAll("tbody tr")];
+    const matches = rows.filter((row) => {
       const title = row.querySelector(".share-title").textContent;
       const filename = row.querySelector(".share-filename").textContent;
       const text = `${title} ${filename} ${group.dataset.project}`.toLocaleLowerCase("sv");
-      const match = terms.every((term) => text.includes(term));
-      if (match) matches += 1;
-      row.hidden = !match || matches > limit;
-      if (row.hidden) row.querySelector("input").checked = false;
-      total += 1;
+      return terms.every((term) => text.includes(term));
+    });
+    const key = group.dataset.groupKey;
+    const savedLimit = pageLimits.get(key) ?? pageSize;
+    const limit = Math.max(savedLimit, matches.findIndex((row) => row.dataset.uid === returnUid) + 1);
+    if (limit > savedLimit) pageLimits.set(key, limit);
+    const visible = new Set(matches.slice(0, limit));
+    for (const row of rows) {
+      row.hidden = !visible.has(row);
+      if (row.hidden) selectedShares.delete(row);
+      row.querySelector("input").checked = selectedShares.has(row);
     }
-    group.hidden = matches === 0;
-    group.querySelector(".share-more").hidden = matches <= limit;
-    found += matches;
-    shown += Math.min(matches, limit);
+    group.hidden = matches.length === 0;
+    group.querySelector(".share-more").hidden = matches.length <= limit;
+    total += rows.length;
+    found += matches.length;
+    shown += visible.size;
   }
 
   if (shown < found) {
@@ -81,9 +89,13 @@ function filterShares() {
   updateShareSelection();
 }
 
-function restoreShareSearch() {
+function restoreShareView() {
   shareSearch.value = new URL(location.href).searchParams.get("q") || "";
-  filterShares();
+  filterShares(history.state?.shareReturn?.uid);
+}
+
+function saveShareView(state = {}, url = location.href) {
+  history.replaceState({ ...history.state, ...state, shareLimits: [...pageLimits] }, "", url);
 }
 
 function openShareDialog(action, rows, trigger) {
@@ -94,6 +106,15 @@ function openShareDialog(action, rows, trigger) {
   shareDialogTitle.textContent = extending ? "Förläng delning" : `Radera ${shareLabel(rows.length)}?`;
   shareDialogItem.textContent = single ? rows[0].querySelector(".share-title").textContent : "";
   shareDialogItem.hidden = !single;
+  shareDialogItems.hidden = single;
+  shareDialogItems.replaceChildren();
+  if (!single) {
+    for (const row of rows) {
+      const item = document.createElement("li");
+      item.textContent = row.querySelector(".share-title").textContent;
+      shareDialogItems.append(item);
+    }
+  }
   shareDialogDescription.hidden = extending;
   shareDialogDescription.textContent = single
     ? "Delningslänken slutar fungera direkt."
@@ -140,7 +161,10 @@ async function deleteShareRows(rows, trigger) {
   const next = neighbors.find((row) => !removed.has(row));
   const top = next?.getBoundingClientRect().top;
 
-  for (const row of rows) row.remove();
+  for (const row of rows) {
+    selectedShares.delete(row);
+    row.remove();
+  }
   filterShares();
   shareStatus(deleted ? `Tog bort ${shareLabel(deleted)}.` : "Delningarna hade redan försvunnit.");
   if (next && !next.hidden) {
@@ -178,21 +202,51 @@ shareSearch.addEventListener("input", () => {
   const url = new URL(location.href);
   if (shareSearch.value) url.searchParams.set("q", shareSearch.value);
   else url.searchParams.delete("q");
-  history.replaceState(history.state, "", url);
-  for (const group of shareGroups.children) pageLimits.delete(group);
+  pageLimits.clear();
+  saveShareView({ shareReturn: null }, url);
   filterShares();
 });
-window.addEventListener("pageshow", restoreShareSearch);
-shareGroups.addEventListener("change", updateShareSelection);
+window.addEventListener("pageshow", (event) => {
+  selectedShares.clear();
+  if (shareDialog.open) shareDialog.close();
+  restoreShareView();
+  const back = event.persisted || performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+  const anchor = back ? history.state?.shareReturn : null;
+  requestAnimationFrame(() => {
+    // Webbläsaren kan återställa formulär och rullning efter pageshow.
+    filterShares();
+    if (anchor) {
+      const link = shareGroups.querySelector(`[data-uid="${CSS.escape(anchor.uid)}"] .share-title`);
+      if (link && !link.closest("tr").hidden) {
+        window.scrollBy(0, link.getBoundingClientRect().top - anchor.top);
+      }
+    }
+  });
+});
 deleteSelected.addEventListener("click", () => openShareDialog("delete", selectedRows(), deleteSelected));
 dismissMessage.addEventListener("click", () => shareStatus(""));
 
 shareGroups.addEventListener("click", (event) => {
+  const checkbox = event.target.closest('input[type="checkbox"]');
+  if (checkbox && event.isTrusted) {
+    const row = checkbox.closest("tr");
+    if (checkbox.checked) selectedShares.add(row);
+    else selectedShares.delete(row);
+    updateShareSelection();
+    return;
+  }
+  const link = event.target.closest(".share-title");
+  if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    saveShareView({ shareReturn: { uid: link.closest("tr").dataset.uid, top: link.getBoundingClientRect().top } });
+    return;
+  }
   const more = event.target.closest(".share-more");
   if (more) {
     const group = more.closest(".share-group");
     const before = group.querySelectorAll("tbody tr:not([hidden])").length;
-    pageLimits.set(group, (pageLimits.get(group) ?? pageSize) + pageSize);
+    const key = group.dataset.groupKey;
+    pageLimits.set(key, (pageLimits.get(key) ?? pageSize) + pageSize);
+    saveShareView();
     filterShares();
     const row = group.querySelectorAll("tbody tr:not([hidden])")[before];
     row?.querySelector(".share-title").focus();
@@ -224,4 +278,4 @@ shareForm.addEventListener("submit", (event) => {
   applyShareAction(action, rows, trigger, extraDays);
 });
 
-restoreShareSearch();
+restoreShareView();

@@ -7,7 +7,7 @@ import mimetypes
 import secrets
 import sqlite3
 from datetime import datetime, timezone
-from math import ceil
+from math import floor
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import quote, urlsplit
 
@@ -94,12 +94,16 @@ def _time_left(expires_at: str | None) -> str:
     seconds = (when - datetime.now(timezone.utc)).total_seconds()
     if seconds <= 0:
         return "har gått ut"
-    minutes = ceil(seconds / 60)
-    for step, singular, plural in ((1440, "dag", "dagar"), (60, "timme", "timmar")):
-        if minutes >= step:
-            count = minutes // step
-            return f"går ut om {count} {singular if count == 1 else plural}"
-    return f"går ut om {minutes} {'minut' if minutes == 1 else 'minuter'}"
+    minutes = max(1, floor(seconds / 60 + 0.5))
+    hours = floor(seconds / 3600 + 0.5)
+    if hours >= 24:
+        count = floor(seconds / 86400 + 0.5)
+        singular, plural = "dag", "dagar"
+    elif minutes >= 60:
+        count, singular, plural = hours, "timme", "timmar"
+    else:
+        count, singular, plural = minutes, "minut", "minuter"
+    return f"går ut om {count} {singular if count == 1 else plural}"
 
 
 @router.get("/delningar", response_class=HTMLResponse)

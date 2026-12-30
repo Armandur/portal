@@ -94,7 +94,10 @@ def check_list(page, fixtures, tag, width):
     home_shares = page.locator("#shares li a")
     expect(home_shares).to_have_count(5)
     expect(home_shares.first).to_have_text(titles[1])
-    page.get_by_role("link", name="Alla delningar", exact=False).click()
+    all_shares = page.get_by_role("link", name="Alla delningar", exact=False)
+    if width == 390:
+        assert all_shares.bounding_box()["height"] >= 44
+    all_shares.click()
     expect(page).to_have_url(fixtures.base + "/delningar")
     group = page.get_by_role("region", name=project, exact=True)
     search = page.get_by_role("searchbox")
@@ -123,8 +126,39 @@ def check_list(page, fixtures, tag, width):
     more = group.get_by_role("button", name="Visa fler")
     more.click()
     expect(visible_rows).to_have_count(50)
+
+    # Lägg en ny rad först medan filen är öppen. Det flyttar både den markerade
+    # raden och den sista synliga raden en position på en färsk historikladdning.
+    checked = visible_rows.nth(47).get_by_role("checkbox")
+    checked.check()
+    expect(page.get_by_role("button", name="Radera markerade (1)")).to_be_visible()
+    last_link = visible_rows.last.get_by_role("link")
+    opened_title = last_link.inner_text()
+    last_link.scroll_into_view_if_needed()
+    last_link.click()
+    expect(page.get_by_role("heading", name=opened_title, exact=True)).to_be_visible()
+    inserted = fixtures.upload("Ny delning under besöket", project, f"/e2e/{tag}/ny")
+    page.go_back()
+    expect(visible_rows.first).to_have_attribute("data-uid", inserted)
+    expect(visible_rows).to_have_count(51)
+    reopened = visible_rows.get_by_role("link", name=opened_title, exact=True)
+    expect(reopened).to_be_in_viewport()
+    expect(group.locator("input:checked")).to_have_count(0)
+    expect(page.get_by_role("button", name="Radera markerade", exact=False)).to_be_hidden()
+
+    # Pröva även pageshow med en bevarad DOM och ett återställt formulärfält.
+    visible_rows.first.get_by_role("checkbox").check()
+    page.evaluate("""() => {
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+        document.querySelector(".share-group:not([hidden]) input[type=checkbox]").checked = true;
+    }""")
+    expect(page.locator("#share-groups input:checked")).to_have_count(0)
+    expect(page.get_by_role("button", name="Radera markerade", exact=False)).to_be_hidden()
+    expect(visible_rows).to_have_count(51)
+    expect(reopened).to_be_in_viewport()
+
     more.click()
-    expect(visible_rows).to_have_count(52)
+    expect(visible_rows).to_have_count(53)
     expect(more).to_be_hidden()
     assert page.evaluate("document.documentElement.scrollWidth") == width
     if width == 390:
@@ -213,6 +247,8 @@ def check_actions(page, fixtures, group, uids, titles, shots, width, scheme):
         page.screenshot(path=shots / f"delningar-atgarder-{width}-{scheme}.png")
     bulk.click()
     expect(dialog.get_by_role("heading", name="Radera 2 delningar?")).to_be_visible()
+    selected_titles = dialog.get_by_role("list", name="Delningar som tas bort")
+    expect(selected_titles.get_by_role("listitem")).to_have_text([titles[4], titles[5]])
     assert all(fixtures.row(item) for item in (uids[4], uids[5]))
     if shots:
         page.screenshot(path=shots / f"delningar-dialog-{width}-{scheme}.png")
@@ -221,6 +257,15 @@ def check_actions(page, fixtures, group, uids, titles, shots, width, scheme):
     expect(status).to_be_in_viewport()
     assert all(fixtures.row(item) is None for item in (uids[4], uids[5]))
     assert page.evaluate("document.activeElement.matches('.share-title')")
+
+    many = uids[10:20]
+    for item in many:
+        group.locator(f'[data-uid="{item}"]').get_by_role("checkbox").check()
+    page.get_by_role("button", name="Radera markerade (10)", exact=True).click()
+    expect(selected_titles.get_by_role("listitem")).to_have_text(titles[10:20])
+    assert selected_titles.evaluate("(list) => list.scrollHeight > list.clientHeight")
+    dialog.get_by_role("button", name="Avbryt").click()
+    assert all(fixtures.row(item) is not None for item in many)
 
 
 def main():

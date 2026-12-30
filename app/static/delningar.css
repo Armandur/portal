@@ -114,6 +114,14 @@ html:has(#shares-feedback:not([hidden])) {
   --pico-primary-inverse: var(--down-bg);
 }
 
+#share-dialog-items {
+  max-block-size: min(12rem, 32vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding-inline: 1.5rem 0.5rem;
+}
+
 .shares-quick {
   display: flex;
   flex-wrap: wrap;
@@ -159,7 +167,8 @@ html:has(#shares-feedback:not([hidden])) {
   }
 
   .share-title,
-  .share-summary a {
+  .share-summary a,
+  .share-all-link {
     display: flex;
     align-items: center;
     min-height: 44px;
