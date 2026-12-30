@@ -9,7 +9,7 @@ async function laddaDatorkraft() {
   const ruta = document.getElementById("ollama-endpoints");
   try {
     const [datorer, jobb] = await Promise.all(
-      [apiFetch("/api/datorkraft/datorer"), apiFetch("/api/datorkraft/jobb")]);
+      [apiFetch("/api/datorkraft/datorer"), apiFetch("/api/datorkraft/jobb?antal=0")]);
     const vantar = jobb.pagaende.filter((j) => j.fjarr && j.fjarr.lage === "vantar").length;
     const aktiva = datorer.flatMap((d) => d.tjanster).filter((t) => t.is_active);
     const brytare = datorer.filter((d) => d.tar_fjarrjobb)

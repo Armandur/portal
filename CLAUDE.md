@@ -103,6 +103,10 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   (datorer, tjänster, jobb, anrop). Delar kod med `/api/modelljobb`,
   `/api/ollama` och `/api/fjarrjobb`, som svarar oförändrat. Alla ändrande
   routes har `kraver_eget_ursprung`.
+- `app/jobblista.py` - `GET /api/datorkraft/jobb`: alla pågående och de tio
+  senaste avslutade. Äldre hämtas med `fore_senast` och `fore_uuid`. Filtret
+  gäller de avslutade och sker i SQL. Sidan hämtar listan var femte sekund, så
+  lägg inte till fält som växer med antalet jobb. `/api/modelljobb` ger allt.
 - `app/anropsraknare.py` - räknar anrop till de gamla adresserna per mönster,
   dag och klientnamn (`X-Klient`, annars User-Agent utan version). Samlar i
   minnet och skriver var 60:e sekund till `anrop_gamla`, aldrig per anrop.
@@ -110,6 +114,10 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
 - Sidan `/datorkraft` - `templates/datorkraft.html`, `static/datorer.js`
   (datorkorten), `modelljobb.js` och `fjarrjobb.js` (jobbkorten),
   `datorkraft.js` (hämtning och omritning) och `datorkraft.css`. Startsidans
+  Korten byts bara när de har ändrats (`mjSynka`, noderna paras på
+  `data-id`). Rita därför aldrig en lista med `replaceChildren`. `#uuid` i
+  adressen visar det jobbet, oavsett ålder. Inga `prompt`, `confirm` eller
+  `alert`: frågor ställs i dialoger på sidan. Startsidans
   sammanfattning ritas av `static/ollama.js`. `/modelljobb` leder dit
   (`routes/datorkraft_sidor.py`, inkopplad före pages.py).
 - `app/beslut.py` - beslutsvyer (/beslut): Rasmus svarar per kort, agenten

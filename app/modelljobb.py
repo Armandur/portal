@@ -329,7 +329,7 @@ def _previews(conn: sqlite3.Connection, uuid: str) -> list[dict]:
     ]
 
 
-def _berakna(row: sqlite3.Row, conn: sqlite3.Connection, nu: float) -> dict:
+def berakna(row: sqlite3.Row, conn: sqlite3.Connection, nu: float) -> dict:
     spar = [_berakna_spar(s, nu) for s in json.loads(row["spar"])]
     klar = bool(row["klar"])
     sedan = round(nu - row["senast"])
@@ -392,7 +392,7 @@ def hamta(uuid: str) -> dict | None:
     validera_uuid(uuid)
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM modelljobb WHERE uuid = ?", (uuid,)).fetchone()
-        return _berakna(row, conn, time.time()) if row else None
+        return berakna(row, conn, time.time()) if row else None
 
 
 def lista() -> dict:
@@ -401,7 +401,7 @@ def lista() -> dict:
     nu = time.time()
     with get_conn() as conn:
         rows = conn.execute("SELECT * FROM modelljobb ORDER BY start DESC").fetchall()
-        jobb = [_berakna(r, conn, nu) for r in rows]
+        jobb = [berakna(r, conn, nu) for r in rows]
     pagaende = [j for j in jobb if not j["klar"] and not j["overgivet"]]
     avslutade = [j for j in jobb if j["klar"] or j["overgivet"]]
     avslutade.sort(key=lambda j: j["senast"], reverse=True)

@@ -9,10 +9,10 @@ Ingen väg lägger till eller ändrar en dator. Det sker i `app/datorer.py`.
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
-from app import anropsraknare, datorer, datorkraft, datorlage, fjarrjobb, modelljobb
+from app import anropsraknare, datorer, datorkraft, datorlage, jobblista
 from app.routes import fjarrjobb as gamla_fjarr
 from app.routes import modelljobb as gamla_jobb
 from app.routes import ollama as gamla_ollama
@@ -69,9 +69,17 @@ router.add_api_route("/tjanster/{name}/ansprak", gamla_ollama.slapp_ansprak, met
 # --- Jobb -------------------------------------------------------------------
 
 @router.get("/jobb")
-def lista_jobb():
-    return {grupp: [datorkraft.ny_form(j) for j in jobb]
-            for grupp, jobb in modelljobb.lista().items()}
+def lista_jobb(
+    filter: Literal["alla", "processor", "grafikkort", "sprakmodell"] = "alla",
+    antal: int = Query(10, ge=0, le=100),
+    fore_senast: float | None = None,
+    fore_uuid: str | None = None,
+):
+    """Pågående jobb och en sida avslutade. Äldre hämtas med `fore_*`."""
+    if (fore_senast is None) != (fore_uuid is None):
+        raise HTTPException(400, "fore_senast och fore_uuid hör ihop.")
+    fore = None if fore_senast is None else (fore_senast, fore_uuid)
+    return jobblista.lista(filter, antal, fore)
 
 
 @router.get("/jobb/{uuid}")

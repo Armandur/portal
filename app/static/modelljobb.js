@@ -19,6 +19,41 @@ function mjEl(tagg, klass, ...barn) {
 
 const mjMeta = (text) => mjEl("p", "ep-meta muted", text);
 
+// Byter bara ut de barn som har ändrats. Ett kort som ser likadant ut som förut
+// står orört kvar, med fokus, scrolläge och markering. Barnen paras på data-id.
+function mjSynka(behallare, noder) {
+  const gamla = new Map([...behallare.children].map((e) => [e.dataset.id, e]));
+  noder.forEach((ny, i) => {
+    const gammal = gamla.get(ny.dataset.id);
+    gamla.delete(ny.dataset.id);
+    let nod = gammal || ny;
+    const scroll = {};
+    if (gammal) {
+      // Det utfällda följer med till den nya noden, före jämförelsen.
+      const oppna = new Set([...gammal.querySelectorAll("details[open]")].map((d) => d.dataset.nyckel));
+      ny.querySelectorAll("details").forEach((d) => { d.open = oppna.has(d.dataset.nyckel); });
+      if (!gammal.isEqualNode(ny)) {
+        gammal.querySelectorAll("[data-scroll]").forEach((r) => {
+          const langstNer = r.scrollTop + r.clientHeight >= r.scrollHeight - 4;
+          scroll[r.dataset.scroll] = { x: r.scrollLeft, y: langstNer ? null : r.scrollTop };
+        });
+        gammal.replaceWith(ny);
+        nod = ny;
+      }
+    }
+    if (behallare.children[i] !== nod) behallare.insertBefore(nod, behallare.children[i] || null);
+    // En ny logg börjar längst ner. Det kräver att noden sitter på sidan.
+    if (nod === ny) ny.querySelectorAll("[data-scroll]").forEach((r) => {
+      r.scrollLeft = scroll[r.dataset.scroll]?.x || 0;
+      r.scrollTop = scroll[r.dataset.scroll]?.y ?? r.scrollHeight;
+    });
+  });
+  gamla.forEach((e) => e.remove());
+}
+
+// Ger en nod det id som mjSynka parar på.
+const mjId = (nod, id) => { nod.dataset.id = id; return nod; };
+
 function mjTid(s) {
   if (s === null || s === undefined) return "okänt";
   if (s < 90) return `${Math.round(s)} s`;
@@ -172,7 +207,7 @@ function mjJobbNod(j) {
   const prompter = mjPrompter(j);
   const remsa = previews.length ? mjEl("div", "remsa", previews.map((p) => mjPreview(j, p))) : null;
   if (remsa) remsa.dataset.scroll = `remsa-${j.uuid}`;
-  return mjEl("div", "jobb",
+  return mjId(mjEl("div", "jobb",
     mjEl("div", "jobb-head", mjEl("strong", "", j.beskrivning, " ", mjSlag(j), j.fjarr && [" ", fjBadge(j)]),
       sluttid && mjEl("span", "muted jobb-sub", sluttid)),
     mjEl("div", "muted jobb-sub",
@@ -187,7 +222,7 @@ function mjJobbNod(j) {
     j.fel.slice(-3).map((f) => mjEl("p", "felrad", f.modell ? `${f.modell}: ` : "", f.text)),
     slutbild && mjPreviewKnapp(j, slutbild, "fj-slutbild", mjBild(slutbild.svar.bild, `Slutbild: ${slutbild.rubrik}`)),
     remsa,
-    j.fjarr && fjSlut(j));
+    j.fjarr && fjSlut(j)), j.uuid);
 }
 
 function mjDel(del_, format, alt) {
@@ -196,7 +231,7 @@ function mjDel(del_, format, alt) {
 }
 
 function mjOppnaJamforelse(uuid, id) {
-  const j = [...mjJobb.pagaende, ...mjJobb.avslutade].find((x) => x.uuid === uuid);
+  const j = dkHittaJobb(uuid);
   if (!j) return;
   const vald = j.previews.find((p) => p.id === id);
   if (!vald) return;
@@ -206,11 +241,11 @@ function mjOppnaJamforelse(uuid, id) {
   const spar = [...new Set([...j.spar.map((s) => s.modell), ...samma.map((p) => p.spar)])];
   // Indata är densamma för alla spår, så den visas en gång överst.
   const indata = samma.find((p) => p.indata.bild || p.indata.text);
-  const prompt = (rubrik, text) => mjEl("details", "", mjEl("summary", "", rubrik), mjEl("pre", "", text));
+  const utfalld = (rubrik, text) => mjEl("details", "", mjEl("summary", "", rubrik), mjEl("pre", "", text));
   document.getElementById("mj-dlg-titel").textContent = `${vald.rubrik} · ${j.beskrivning}`;
   document.getElementById("mj-dlg-bild").replaceChildren(
     ...(indata ? [mjEl("h4", "mj-del", "Indata"), ...mjDel(indata.indata, "text", `Indata ${vald.rubrik}`)] : []),
-    ...(j.prompt ? [prompt("Prompt", j.prompt)] : []));
+    ...(j.prompt ? [utfalld("Prompt", j.prompt)] : []));
   document.getElementById("mj-dlg-jamfor").replaceChildren(...spar.map((s) => {
     const svar = samma.filter((p) => p.spar === s).sort((a, b) => b.jamfor - a.jamfor)[0];
     const egen = j.spar.find((x) => x.modell === s && x.prompt);
@@ -219,7 +254,7 @@ function mjOppnaJamforelse(uuid, id) {
     return mjEl("div", "", mjEl("h4", "", s),
       meta && mjEl("p", `ep-meta ${MJ_AVKLIPPT.includes(svar.meta.done_reason) ? "mj-fastnat" : "muted"}`, meta),
       innehall.length ? innehall : mjMeta(svar ? "(tomt svar)" : "Inget sparat svar för den här rubriken."),
-      egen && prompt("Spårets prompt", egen.prompt));
+      egen && utfalld("Spårets prompt", egen.prompt));
   }));
   MJ_DLG.showModal();
 }
