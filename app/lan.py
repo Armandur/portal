@@ -194,9 +194,8 @@ def _prova(conn, uuid: str, dator: str, vill: dict, hogst: dict, nu: float,
         delar.append(f"{', '.join(vilka[:3])} lånar resurserna")
     if reserverat_for:
         delar.append(f"{reserverat_for} står före i kön")
-    delar.append(f"jobbet behöver {_antal_karnor(vill['karnor'])} och {vill['minne_gb']:g} GB minne"
-                 + (f" och {vill['grafikminne_mb']:g} MB grafikminne" if vill["grafikminne_mb"] else ""))
-    return False, ", ".join(delar)
+    # Behovet står redan på jobbkortet, så här räcker det vad som står i vägen.
+    return False, ", ".join(delar) or "lediga kärnor och ledigt minne"
 
 
 def _upsert(conn, uuid: str, dator: str, vill: dict, nu: float) -> None:

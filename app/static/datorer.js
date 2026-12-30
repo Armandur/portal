@@ -81,6 +81,22 @@ function dkMatten(d) {
   return delar;
 }
 
+// Vad fjärrjobben har lånat just nu, och vem som lånar.
+function dkLan(d) {
+  const lan = d.lan;
+  if (!lan) return null;
+  const { tak, lanat, lantagare } = lan;
+  const kort = tak.grafikminne_mb
+    ? `, ${fjGbText(lanat.grafikminne_mb / 1024)} av ${fjGbText(tak.grafikminne_mb / 1024)} GB grafikminne` : "";
+  return mjEl("div", "dk-lan",
+    mjEl("p", "ep-meta", `Fjärrjobb lånar ${lanat.karnor} av högst ${fjKarnor(tak.karnor)}, `
+      + `${fjGbText(lanat.minne_gb)} av ${fjGbText(tak.minne_gb)} GB minne${kort}. `
+      + `${fjKarnor(lan.fria_karnor)} är alltid fria för dig.`),
+    lantagare.length > 0 && mjEl("ul", "dk-lantagare", lantagare.map((x) => mjEl("li", "ep-meta muted",
+      mjEl("strong", "", x.beskrivning), x.projekt ? ` (${x.projekt})` : "",
+      x.hela ? ": hela utrymmet, äldre klient" : `: ${fjResurser(x)}`))));
+}
+
 // ---- Tjänster och anspråk ----
 
 // Anspråket gäller hela datorn, så det visas en gång per kort. API:t tar ett
@@ -151,6 +167,7 @@ function dkKort(d, antalPerTyp) {
     d.maskinvara && mjEl("p", "ep-meta muted",
       `${d.maskinvara}.${d.tar_fjarrjobb ? "" : " Tar inte emot fjärrjobb."}`),
     dkMatten(d),
+    dkLan(d),
     mjEl("h4", "", "Tjänster"),
     d.tjanster.length ? d.tjanster.map((e) => dkTjanst(e, antalPerTyp[e.typ]))
       : mjEl("p", "ep-meta muted", "Inga modellservrar registrerade."),
