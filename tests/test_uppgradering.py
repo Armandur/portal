@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import config, ledger, modelljobb_notis
+from app import config, delningar, ledger, modelljobb_notis
 from app import database as db
 from app.main import app
 
@@ -18,7 +18,7 @@ class UppgraderingTest(unittest.TestCase):
         rot = Path(self.tmp.name)
         for patchning in (
             patch.object(db, "DB_PATH", rot / "portal.db"),
-            patch.object(db, "SHARE_DIR", rot / "shares"),
+            patch.object(delningar, "SHARE_DIR", rot / "shares"),
             patch.object(config, "MODELLJOBB_DIR", rot / "modelljobb"),
             patch.object(ledger, "LEDGER_PATH", rot / "ledger.md"),
             patch.object(modelljobb_notis, "starta_vakt"),
