@@ -96,12 +96,17 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   anspråket i växlaren så länge något lån har grafikminne. Lånet är en plan,
   datorns egen kontroll i fjarrjobb är spärren. Avtalet och turordningen
   står i fjarrjobbs `docs/portal-kontrakt.md`.
+- `app/val.py` - valet av dator för ett jobb med `fjarr.val`, som rena
+  funktioner utan databas och klocka. Ingen språkmodell. `lan.py` anropar dem
+  under rapportens skrivlås. `app/kortid.py` sparar tidigare körtider per sort
+  och dator. Prov i `tests/test_val.py`, som går via routerna.
 - `app/datorer.py` - datorregistret (tabellen `datorer`). **Koden är
   sanningen:** `_DATORER` skrivs in vid start, och ingen route får lägga till
   en dator eller ändra ssh-alias, maskinvara, tillåten data eller om den tar
   emot jobb, eftersom portalen saknar inloggning. En modellserver hör till
   datorn i sitt fält `vard`. Värdar utan rad visas med sina tjänster.
-  ubuntu-ai är giltigt i rapporterna men får inget kort.
+  ubuntu-ai är alltid giltigt i rapporterna. Så länge den står i
+  `URKOPPLADE` har den ingen rad, inget kort och får inga jobb.
 - `app/datorlage.py` - processor, minne och grafikkort över ssh, bara
   läsande, en fråga åt gången och 12 s cache per dator. Kommandot förutsätter
   Windows. Bara datorer med `ssh_alias` frågas, så tervo2 får aldrig ssh.
