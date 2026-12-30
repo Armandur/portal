@@ -1,0 +1,120 @@
+html:has(.stadning) {
+  overflow-anchor: none;
+  --stadning-avstand: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.stadning [hidden] {
+  display: none;
+}
+
+.stadning h2 {
+  font-size: 1.25rem;
+  margin-bottom: 0.6rem;
+}
+
+.stadning-lista {
+  padding: 0;
+  margin: 0;
+}
+
+.stadning-lista > li {
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.65rem 0.8rem;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  overflow-wrap: anywhere;
+}
+
+.stadning-post {
+  display: flex;
+  align-items: start;
+  gap: 0.5rem;
+}
+
+.stadning-post p, .stadning-knappar button, #stadning-atgarder button {
+  margin: 0;
+}
+
+.stadning-post p {
+  font-size: 0.875rem;
+}
+
+.stadning-post label {
+  flex: none;
+}
+
+.stadning-knappar, #stadning-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.stadning-knappar button, #stadning-atgarder button, #stadning-dialog button {
+  min-height: 44px;
+  width: auto;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.9rem;
+}
+
+html:has(#stadning-atgarder:not([hidden])) {
+  scroll-padding-bottom: calc(var(--stadning-lada, 0px) + var(--stadning-avstand) + 0.75rem);
+}
+
+.stadning:has(#stadning-atgarder:not([hidden])) {
+  padding-bottom: calc(var(--stadning-lada, 0px) + var(--stadning-avstand) + 0.75rem);
+}
+
+#stadning-atgarder {
+  position: fixed;
+  z-index: 2;
+  bottom: var(--stadning-avstand);
+  inset-inline: max(0.75rem, calc((100% - 48rem) / 2));
+  padding: 0.55rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  box-shadow: var(--pico-card-box-shadow);
+}
+
+#stadning-meddelande:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.7rem;
+}
+
+#stadning-besked {
+  margin: 0;
+  flex: 1 1 14rem;
+}
+
+#stadning-meddelande:not([hidden]) + #ta-bort-markerade:not([hidden]) {
+  margin-top: 0.4rem;
+}
+
+.stadning-nav a, #stadning-sammanfattning a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+#stadning-dialog-poster {
+  max-block-size: min(14rem, 30vh);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .stadning-lista > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

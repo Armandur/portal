@@ -101,8 +101,20 @@ Gemensamma fält på `register` och `update`: `--pid`, `--desc`, `--docs-file`,
 upprepbar och ersätter tidigare länkar) och `--autostart/--no-autostart`.
 `update` tar också `--clear-links`.
 
-Efemära poster (default-typen) städas automatiskt bort när varken porten
-lyssnar eller PID:en lever - en dev-server som dött lämnar ingen skräprad.
+Portalen tar automatiskt bort efemära poster när porten är ledig och den
+registrerade processen har dött.
+
+### Städförslag
+
+På [Städförslag](/stadning) visar portalen poster som den har sett nere i
+minst sju dygn. Om en registrerad systemd-enhet eller container saknas
+kan den komma med direkt. Gamla testservrar som fortfarande lyssnar har
+en egen grupp.
+
+Du kan välja flera döda poster och ta bort dem tillsammans. Portalen
+kontrollerar driftläget igen före åtgärden och tar bara bort registerposten.
+Välj **Behåll** för att dölja ett förslag och **Ångra behåll** för att visa
+det igen.
 
 ### Dokumentationsposter (registrering utan port)
 
@@ -395,6 +407,8 @@ Interaktiv API-dokumentation: http://ubuntu-ai:8890/api/docs
 | DELETE | /api/ollama/endpoints/{name}/claim | Släpp värdens anspråk. `?agare=` släpper bara det egna |
 | POST | /api/ollama/active | Växla aktiv endpoint inom dess typ |
 | DELETE | /api/ollama/endpoints/{name} | Ta bort endpoint (inte den aktiva i sin typ, utom en ensam rad av annan typ än ollama) |
+| GET | /api/stadning | Städförslag och behållna poster |
+| POST | /api/stadning | Ta bort, behåll eller ångra för valda poster |
 | GET | /api/todos | Öppna todos per backlog-projekt |
 | GET | /api/shares | Aktiva delningar |
 | POST | /api/shares | Skapa eller ersätt en delning (fil base64-kodad i JSON) |
