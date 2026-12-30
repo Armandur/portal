@@ -4,30 +4,26 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import database as db
+from app import database as db, delningar
 from app.main import app
-from app.routes import pages
 
 
 class ShareRouteTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.original_db_path = db.DB_PATH
-        self.original_db_share_dir = db.SHARE_DIR
-        self.original_pages_share_dir = pages.SHARE_DIR
+        self.original_share_dir = delningar.SHARE_DIR
 
         root = Path(self.tmp.name)
         db.DB_PATH = root / "portal.db"
-        db.SHARE_DIR = root / "shares"
-        pages.SHARE_DIR = db.SHARE_DIR
+        delningar.SHARE_DIR = root / "shares"
         db.init_db()
         self.client = TestClient(app)
 
     def tearDown(self):
         self.client.close()
         db.DB_PATH = self.original_db_path
-        db.SHARE_DIR = self.original_db_share_dir
-        pages.SHARE_DIR = self.original_pages_share_dir
+        delningar.SHARE_DIR = self.original_share_dir
         self.tmp.cleanup()
 
     def create_share(
@@ -37,7 +33,7 @@ class ShareRouteTest(unittest.TestCase):
         content: bytes,
         content_type: str,
     ):
-        db.create_share(
+        delningar.create_share(
             uid=uid,
             filename=filename,
             content=content,
