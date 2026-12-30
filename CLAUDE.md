@@ -131,6 +131,11 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   agenten sätter `skickad_at`. `svc beslut vanta` hör av sig på
   `/lyssnar` och avslutas när tiden ändras, så agentens bakgrundskommando
   väcker sessionen. `lyssnar_at` äldre än 20 s betyder att ingen lyssnar.
+- `app/stadning.py` - städförslag på `/stadning`. Portalen sparar första
+  observationen nere i `services.nere_sedan` och nollställer den vid återkomst.
+  Portalen läser driftläget vid sidbesök och en gång per minut. Den jämför
+  postens version och kontrollerar driftläget före varje ändring på sidan.
+  Portalen tar bort registerposter och skriver om liggaren.
 - `app/ports.py` - `ss -tlnp`-skanning (subprocess), ledig-port-logik,
   statusbedömning, reservationsstädning.
 - `app/ledger.py` - genererar och importerar

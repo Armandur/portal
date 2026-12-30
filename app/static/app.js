@@ -290,6 +290,13 @@ function renderTestSessions(data) {
   return null;
 }
 
+function renderStadning(data) {
+  const rad = document.getElementById("stadning-sammanfattning");
+  const antal = data?.forslag.length || 0;
+  rad.hidden = antal === 0;
+  rad.querySelector("a").textContent = antal === 1 ? "1 städförslag" : `${antal} städförslag`;
+}
+
 const SECTIONS = [
   {
     id: "services",
@@ -298,6 +305,7 @@ const SECTIONS = [
     render: renderServices,
   },
   { id: "todos", url: "/api/todos", label: "todos", render: renderTodos },
+  { id: null, url: "/api/stadning", label: "städförslag", render: renderStadning },
   { id: null, url: "/api/test-sessions", label: "testlistor", render: renderTestSessions },
   { id: "shares", url: "/api/shares", label: "delningar", render: renderShares },
   { id: "unregistered", url: "/api/ports", label: "portar", render: renderUnregistered },
@@ -406,6 +414,7 @@ async function refresh() {
         if (el) el.innerHTML = html;
         if (sec.id === "services") servicesRendered = true;
       } catch (err) {
+        if (sec.render === renderStadning) renderStadning(null);
         if (el) {
           el.innerHTML = `<p class="muted">Kunde inte hämta ${escapeHtml(sec.label)}: ${escapeHtml(err.message)}</p>`;
         }
