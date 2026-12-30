@@ -31,7 +31,7 @@
         <form id="dk-form" class="ollama-form">
           <label>Namn
             <input name="namn" required placeholder="windows-3080ti"
-                   pattern="[a-z0-9][a-z0-9-]*" maxlength="32">
+                   pattern="[a-z0-9][a-z0-9\-]*" maxlength="32">
           </label>
           <label>Adress
             <input name="url" required type="url" placeholder="http://192.168.1.50:11434">
@@ -41,7 +41,7 @@
           </label>
           <label>Värd <small class="muted">(valfri - modellservrar på samma värd delar anspråk)</small>
             <input name="vard" placeholder="rasmus-dator3"
-                   pattern="[a-z0-9][a-z0-9-]*" maxlength="32">
+                   pattern="[a-z0-9][a-z0-9\-]*" maxlength="32">
           </label>
           <label>Tjänsttyp
             <select name="typ">

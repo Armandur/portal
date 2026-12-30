@@ -93,7 +93,7 @@ document.getElementById("dk-filter").addEventListener("click", (event) => {
   document.querySelectorAll("#dk-filter [data-filter]").forEach((k) => {
     k.setAttribute("aria-pressed", String(k === knapp));
   });
-  dkRitaJobb();
+  dkRita(); // Hela omritningen behåller loggarnas scrolläge och det utfällda.
 });
 
 dkHamtaDatorer().then(() => { dkHamtaLagen(); dkSondera(); });

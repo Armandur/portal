@@ -30,10 +30,15 @@
 .ollama-form button { width: fit-content; }
 .badge.typ { color: var(--pico-muted-color); border: 1px solid var(--pico-muted-border-color); }
 
-.dk-filter { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; }
-.dk-filter button { width: auto; margin: 0; min-height: 2.75rem; border-radius: 99px; padding: .35rem .85rem;
-  font-size: .85rem; background: transparent; color: var(--pico-primary); border-color: var(--pico-primary); }
-.dk-filter button[aria-pressed="true"] { background: var(--pico-primary); color: var(--pico-primary-inverse); }
+/* role="group" får Picos hopfogade knapprad, som bryts snett på en telefon.
+   Attributväljarna vinner över den och ger fristående knappar. */
+.dk-filter[role="group"] { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .75rem; box-shadow: none; }
+.dk-filter[role="group"] button[data-filter] { flex: 0 0 auto; width: auto; margin: 0; min-height: 2.75rem;
+  border: 1px solid var(--pico-primary); border-radius: 99px; padding: .35rem .85rem; font-size: .85rem;
+  background: transparent; color: var(--pico-primary); }
+.dk-filter[role="group"] button[data-filter][aria-pressed="true"] { background: var(--pico-primary);
+  color: var(--pico-primary-inverse); }
+.fj-lista + details { margin-top: 1.25rem; }
 .fj-lista h3 { font-size: 1rem; margin: 0 0 .4rem; }
 .fj-lista h3:not(:first-child) { margin-top: 1.5rem; }
 .dk-ko-dator { font-size: .85rem; margin: .9rem 0 0; color: var(--pico-muted-color); }
