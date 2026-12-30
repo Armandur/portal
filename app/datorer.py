@@ -41,7 +41,7 @@ _FALT = ("namn", "maskinvara", "karnor", "tradar", "minne_gb", "grafikkort",
 # `data` säger vilken sorts data som får skickas dit: "oppet" får lämna
 # hemmet, "hemma" får inte det. Utan ssh_alias ansluter portalen aldrig dit.
 # De tre sista talen är det datorn som mest lånar ut till fjärrjobb. Resten av
-# kärnorna är alltid fria för den som sitter vid datorn. Utan tal lånas inget ut.
+# kärnorna lånas aldrig ut. Utan tal lånas inget ut.
 # Mätningen bakom talen finns i fjarrjobb, docs/matning-dator3.md.
 _DATORER = (
     ("rasmus-dator3", "Ryzen 7 9800X3D, 61,5 GB minne, RTX 3080 Ti", 8, 16, 61.5,

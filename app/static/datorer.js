@@ -91,7 +91,7 @@ function dkLan(d) {
   return mjEl("div", "dk-lan",
     mjEl("p", "ep-meta", `Fjärrjobb lånar ${lanat.karnor} av högst ${fjKarnor(tak.karnor)}, `
       + `${fjGbText(lanat.minne_gb)} av ${fjGbText(tak.minne_gb)} GB minne${kort}. `
-      + `${fjKarnor(lan.fria_karnor)} är alltid fria för dig.`),
+      + `${fjKarnor(lan.fria_karnor)} lånas aldrig ut.`),
     lantagare.length > 0 && mjEl("ul", "dk-lantagare", lantagare.map((x) => mjEl("li", "ep-meta muted",
       mjEl("strong", "", x.beskrivning), x.projekt ? ` (${x.projekt})` : "",
       x.hela ? ": hela utrymmet, äldre klient" : `: ${fjResurser(x)}`))));
