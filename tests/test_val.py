@@ -96,6 +96,12 @@ class ValTest(unittest.TestCase):
             jobb = self._put("jobb-aaaa", lage=lage, klar=lage == "klart")
             self.assertIn("rasmus-dator3: ledig", jobb["fjarr"]["skal"], lage)
 
+    def test_skalet_star_kvar_nar_klienten_nasta_gang_namner_en_annan_dator(self):
+        self._lan("jobb-aaaa", onskad=UB)
+        self.assertIn("ubuntu-ai: ledig", self._put("jobb-aaaa", dator=D3)["fjarr"]["skal"])
+        self.assertIn("ubuntu-ai: ledig", self._put("jobb-aaaa", dator=UB, lage="kor")["fjarr"]["skal"])
+        self.assertIsNone(self._put("jobb-aaaa", utom=[D3, UB])["fjarr"]["skal"])
+
     def test_samtidiga_fragor_gar_aldrig_over_nagot_tak(self):
         uuid = [f"jobb-{i:04d}" for i in range(12)]
         for u in uuid:

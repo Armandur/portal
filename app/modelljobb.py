@@ -213,13 +213,19 @@ def _svar(uuid: str, fjarr: dict | None, utlaning: dict | None = None) -> dict:
 
 
 def _behall_skal(fjarr: dict | None, tidigare: sqlite3.Row | None) -> dict | None:
-    """Skälet till valet av dator står kvar medan jobbet är på samma dator."""
+    """Skälet till valet av dator följer jobbet. `_ratt_skal` rensar ett inaktuellt."""
     if not fjarr or not fjarr.get("val") or not tidigare or not tidigare["fjarr"]:
         return fjarr
     forra = json.loads(tidigare["fjarr"])
-    if not forra.get("skal") or forra.get("dator") != fjarr["dator"]:
-        return fjarr
-    return {**fjarr, "skal": forra["skal"]}
+    return {**fjarr, "skal": forra["skal"]} if forra.get("skal") else fjarr
+
+
+def _ratt_skal(fjarr: dict) -> dict:
+    """Skälet börjar med datorns namn och gäller bara medan jobbet är på den datorn."""
+    skal = fjarr.get("skal")
+    if skal and not skal.startswith(f"{fjarr['dator']}:"):
+        return {**fjarr, "skal": None}
+    return fjarr
 
 
 def spara(uuid: str, data: dict) -> dict:
@@ -296,7 +302,7 @@ def spara(uuid: str, data: dict) -> dict:
         )
         utlaning, andringar = fjarrjobb.lan_efter_rapport(conn, uuid, fjarr, data["klar"])
         if andringar:
-            fjarr = {**fjarr, **andringar}
+            fjarr = _ratt_skal({**fjarr, **andringar})
             conn.execute("UPDATE modelljobb SET fjarr = ? WHERE uuid = ?",
                          (json.dumps(fjarr, ensure_ascii=False), uuid))
     jobb = _svar(uuid, fjarr, utlaning)
