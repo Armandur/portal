@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delningar | Portal</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/delningar.css">
+  <script defer src="/static/utils.js"></script>
+  <script defer src="/static/delningar.js"></script>
+</head>
+<body>
+  <header class="container">
+    <nav aria-label="Navigering"><ul><li><a href="/">Portalens startsida</a></li></ul></nav>
+    <h1>Delningar</h1>
+  </header>
+  <main class="container shares-page">
+    <div class="shares-toolbar">
+      <label for="shares-search">Sök bland delningar
+        <input id="shares-search" type="search" placeholder="Beskrivning, filnamn eller projekt">
+      </label>
+      <button id="shares-delete-selected" type="button" class="outline secondary" disabled>Radera markerade</button>
+    </div>
+    <p id="shares-count" class="muted" aria-live="polite">{{ total }} {{ "delning" if total == 1 else "delningar" }}</p>
+    <p id="shares-message" role="status" hidden></p>
+    <p id="shares-empty" {% if total %}hidden{% endif %}>Det finns inga aktiva delningar.</p>
+    <div id="share-groups">
+      {% for project, shares in groups %}
+      <section class="share-group" data-project="{{ project or 'Utan projekt' }}" aria-labelledby="share-group-{{ loop.index }}">
+        <h2 id="share-group-{{ loop.index }}">{{ project or 'Utan projekt' }}</h2>
+        <table class="share-table" role="table" aria-labelledby="share-group-{{ loop.index }}">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Markera</th>
+              <th scope="col" role="columnheader">Delning</th>
+              <th scope="col" role="columnheader">Åtgärder</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup">
+            {% for share in shares %}
+            <tr data-uid="{{ share.uid }}" role="row">
+              <td class="share-select" role="cell">
+                <label>
+                  <input type="checkbox" aria-label="Markera {{ share.title }}">
+                </label>
+              </td>
+              <td class="share-details" role="cell">
+                <a class="share-title" href="{{ share.url }}">{{ share.title }}</a>
+                <div class="share-meta muted">
+                  <span class="share-filename"{% if share.title == share.filename %} hidden{% endif %}>{{ share.filename }}</span>
+                  <span>{{ share.size }}</span>
+                  <span class="share-expiry"{% if share.expires_at %} title="{{ share.expires_at }}"{% endif %}>{{ share.time_left }}</span>
+                </div>
+              </td>
+              <td class="share-actions" role="cell">
+                <div>
+                  {% if share.expires_at %}
+                  <button type="button" class="outline secondary" data-action="extend">Förläng</button>
+                  <button type="button" class="outline secondary" data-action="keep">Behåll</button>
+                  {% endif %}
+                  <button type="button" class="outline secondary" data-action="delete">Radera</button>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </section>
+      {% endfor %}
+    </div>
+
+    <dialog id="share-dialog" aria-labelledby="share-dialog-title">
+      <article>
+        <h2 id="share-dialog-title"></h2>
+        <p id="share-dialog-description"></p>
+        <form id="share-dialog-form">
+          <label id="share-days-label" hidden>Antal dagar
+            <input id="share-days" type="number" min="1" max="365" value="1" disabled required>
+          </label>
+          <div class="shares-dialog-actions">
+            <button type="button" class="outline secondary" id="share-dialog-cancel">Avbryt</button>
+            <button type="submit" id="share-dialog-confirm"></button>
+          </div>
+        </form>
+      </article>
+    </dialog>
+  </main>
+</body>
+</html>

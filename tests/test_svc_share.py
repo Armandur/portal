@@ -36,7 +36,10 @@ class SvcShareTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def _run(self, **flags):
-        falt = {"file": str(self.file), "desc": None, "ttl": None, "download": False}
+        falt = {
+            "file": str(self.file), "desc": None, "ttl": None, "download": False,
+            "project": None, "new_link": False,
+        }
         falt.update(flags)
         args = argparse.Namespace(**falt)
         svar = {"url": SHARE_URL, "expires_at": "2026-09-12T10:00:00+02:00"}
@@ -69,6 +72,40 @@ class SvcShareTest(unittest.TestCase):
         self.assertEqual((metod, vag), ("POST", "/api/shares"))
         self.assertEqual(body["filename"], "rapport.html")
         self.assertNotIn("download", body)
+
+    def test_projekt_hittas_fran_kallfilens_worktree(self):
+        root = Path(self.tmp.name)
+        main = root / "huvudrepo"
+        worktree = root / "annan katalog"
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        subprocess.run(
+            ["git", "-C", str(main), "-c", "user.name=Prov", "-c", "user.email=prov@example.net",
+             "commit", "-qm", "Första", "--allow-empty"], check=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(main), "worktree", "add", "-qb", "prov", str(worktree)],
+            check=True,
+        )
+        file = worktree / "rapport.html"
+        file.write_text("Innehåll", encoding="utf-8")
+        _, _, request = self._run(file=str(file))
+
+        body = request.call_args.args[2]
+        self.assertEqual(body["project"], main.name)
+        self.assertEqual(body["source_path"], str(file))
+
+    def test_flaggor_styr_projekt_och_ny_lank(self):
+        _, _, request = self._run(project="portalen", new_link=True, ttl=0)
+        body = request.call_args.args[2]
+
+        self.assertEqual(body["project"], "portalen")
+        self.assertIs(body["new_link"], True)
+        self.assertEqual(body["ttl_minutes"], 0)
+
+    def test_fil_utanfor_git_saknar_projekt(self):
+        _, _, request = self._run()
+
+        self.assertNotIn("project", request.call_args.args[2])
 
     def test_hjalptexten_namner_flaggan(self):
         # Parsern byggs inuti main(), så hjälptexten läses via subprocess.

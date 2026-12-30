@@ -1,0 +1,144 @@
+.share-summary a,
+.share-details,
+.share-group h2 {
+  overflow-wrap: anywhere;
+}
+
+.shares-page [hidden] {
+  display: none;
+}
+
+.shares-toolbar {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+.shares-toolbar label {
+  flex: 1 1 16rem;
+  margin-bottom: 0;
+  max-width: 32rem;
+}
+
+.shares-toolbar input,
+.shares-toolbar button {
+  margin-bottom: 0;
+}
+
+#shares-count,
+#shares-message {
+  margin-block: 0.75rem;
+}
+
+.share-group {
+  margin-block: 1.5rem 2rem;
+}
+
+.share-group h2 {
+  font-size: 1.25rem;
+  margin-bottom: 0.6rem;
+}
+
+.share-table td {
+  vertical-align: middle;
+}
+
+.share-select,
+.share-actions {
+  width: 1%;
+}
+
+.share-select label {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.share-select input {
+  margin: 0;
+}
+
+.share-title {
+  font-weight: 650;
+}
+
+.share-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.65rem;
+  font-size: 0.875rem;
+}
+
+.share-actions div,
+.shares-dialog-actions {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+
+.share-actions button {
+  font-size: 0.875rem;
+  min-height: 44px;
+  padding: 0.25rem 0.65rem;
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .share-table,
+  .share-table tbody {
+    display: block;
+  }
+
+  .share-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .share-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    padding: 0.65rem;
+    margin-bottom: 0.55rem;
+    background: var(--pico-card-background-color);
+    border: 1px solid var(--pico-muted-border-color);
+    border-radius: var(--pico-border-radius);
+  }
+
+  .share-table td {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    width: auto;
+  }
+
+  .share-table .share-select {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .share-table .share-details {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .share-table .share-actions {
+    grid-column: 1 / -1;
+  }
+
+  .share-actions div {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .share-actions div:not(:empty) {
+    margin-top: 0.55rem;
+  }
+}

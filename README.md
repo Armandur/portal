@@ -159,16 +159,27 @@ svc register min-tjanst --port 8123 --project x --kind systemd \
 
 ### Fildelning
 
-`svc share` laddar upp en fil till portalen och skriver ut en länk under
-`/share/{uid}/{filnamn}` - ingen extra port behöver låsas för att visa en
-rapport eller en bild. Delningen städas automatiskt när TTL löper ut
-(default 120 minuter, `--ttl 0` = tills `unshare`). Markdown-filer renderas
-som en stylad läsvy med syntaxfärgade kodblock; `?raw=1` ger källan.
+`svc share` laddar upp en fil till portalen och ger en länk under
+`/share/{uid}/{filnamn}`. Portalen tar bort delningen efter 120 minuter som
+standard. Ange `--ttl` för en annan livslängd eller `--ttl 0` för en
+delning utan slutdatum. Portalen visar Markdown som en läsvy.
+Lägg till `?raw=1` på länken för att se källan.
+
+På [Delningar](/delningar) kan du söka, förlänga och radera delningar.
+Välj **Behåll** för att ta bort en delnings slutdatum.
+
+`svc share` hämtar projektnamnet från git-repot där filen ligger.
+Filer i länkade worktrees får huvudrepots namn. Med `--project` kan du
+ange ett annat namn. Portalen ersätter den senaste giltiga delningen
+om projektet och filens absoluta sökväg matchar. Länken är densamma.
+Om delningen saknar slutdatum behåller den det läget tills du anger `--ttl`.
+Ange `--new-link` om du vill ha en separat länk.
 
 ![Delad markdown renderad som läsvy](docs/images/delning.png)
 
 ```bash
 svc share rapport.md --desc "Granskning av X" --ttl 1440
+svc share rapport.md --project mittprojekt --new-link
 svc shares
 svc unshare a1b2c3d4e5f6
 ```
@@ -377,7 +388,9 @@ Interaktiv API-dokumentation: http://ubuntu-ai:8890/api/docs
 | DELETE | /api/ollama/endpoints/{name} | Ta bort endpoint (inte den aktiva i sin typ, utom en ensam rad av annan typ än ollama) |
 | GET | /api/todos | Öppna todos per backlog-projekt |
 | GET | /api/shares | Aktiva delningar |
-| POST | /api/shares | Skapa delning (fil base64-kodad i JSON) |
+| POST | /api/shares | Skapa eller ersätt en delning (fil base64-kodad i JSON) |
+| PATCH | /api/shares/{uid} | Lägg till `extra_days` dagar eller ange `null` för att ta bort slutdatum |
+| POST | /api/shares/delete | Radera delningar enligt listan `uids` |
 | DELETE | /api/shares/{uid} | Ta bort delning (rad + fil) |
 | GET | /api/themes | Sparade teman |
 | POST | /api/themes | Spara/uppdatera tema (upsert på namn) |
