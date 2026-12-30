@@ -119,7 +119,7 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   adressen visar det jobbet, oavsett ålder. Inga `prompt`, `confirm` eller
   `alert`: frågor ställs i dialoger på sidan. Startsidans
   sammanfattning ritas av `static/ollama.js`. `/modelljobb` leder dit
-  (`routes/datorkraft_sidor.py`, inkopplad före pages.py).
+  (`routes/datorkraft_sidor.py`).
 - `app/beslut.py` - beslutsvyer (/beslut): Rasmus svarar per kort, agenten
   svarar under. Egna tabeller (`beslut_vyer`, `beslut_kort`, `beslut_svar`).
   Definitionen har beslutsvy-skillens `.beslut.json`-form och valideras i
