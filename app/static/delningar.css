@@ -1,0 +1,225 @@
+.share-summary a,
+.share-details,
+.share-group h2,
+#share-dialog-item {
+  overflow-wrap: anywhere;
+}
+
+.shares-page [hidden] {
+  display: none;
+}
+
+.shares-toolbar label {
+  max-width: 32rem;
+  margin-bottom: 0;
+}
+
+.shares-toolbar input {
+  margin-bottom: 0;
+}
+
+#shares-count {
+  margin-block: 0.75rem;
+}
+
+.share-group {
+  margin-block: 1.5rem 2rem;
+}
+
+.share-group h2 {
+  font-size: 1.25rem;
+  margin-bottom: 0.6rem;
+}
+
+.share-table td {
+  vertical-align: middle;
+}
+
+.share-table {
+  table-layout: fixed;
+}
+
+.share-select-column {
+  width: 7rem;
+}
+
+.share-action-column {
+  width: 15rem;
+}
+
+.share-select label {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.share-select input {
+  margin: 0;
+  border-radius: 4px;
+  border-color: var(--pico-color);
+}
+
+.share-title {
+  font-weight: 650;
+}
+
+html:has(#shares-feedback:not([hidden])) {
+  scroll-padding-bottom: 10rem;
+}
+
+.shares-page:has(#shares-feedback:not([hidden])) {
+  padding-bottom: 10rem;
+}
+
+#shares-feedback {
+  position: fixed;
+  z-index: 2;
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  inset-inline: max(0.75rem, calc((100% - 48rem) / 2));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color, var(--pico-background-color));
+  box-shadow: var(--pico-card-box-shadow);
+}
+
+#shares-message {
+  flex: 1 1 16rem;
+}
+
+#shares-feedback p,
+#shares-feedback button {
+  margin: 0;
+}
+
+#shares-feedback button {
+  width: auto;
+  min-height: 44px;
+  padding-inline: 0.6rem;
+  font-size: 0.9rem;
+}
+
+.share-danger {
+  --pico-primary-background: var(--down);
+  --pico-primary-border: var(--down);
+  --pico-primary-hover-background: var(--down);
+  --pico-primary-hover-border: var(--down);
+  --pico-primary-inverse: var(--down-bg);
+}
+
+#share-dialog-items {
+  max-block-size: min(12rem, 32vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding-inline: 1.5rem 0.5rem;
+}
+
+.shares-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.shares-quick button {
+  width: auto;
+  min-height: 44px;
+  margin: 0;
+}
+
+.share-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.65rem;
+  font-size: 0.875rem;
+}
+
+.share-actions div,
+.shares-dialog-actions {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: flex-end;
+}
+
+.share-actions button {
+  font-size: 0.875rem;
+  min-height: 44px;
+  padding: 0.25rem 0.65rem;
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .share-table,
+  .share-table tbody {
+    display: block;
+  }
+
+  .share-table colgroup {
+    display: none;
+  }
+
+  .share-title,
+  .share-summary a,
+  .share-all-link {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .share-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .share-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    padding: 0.65rem;
+    margin-bottom: 0.55rem;
+    background: var(--pico-card-background-color);
+    border: 1px solid var(--pico-muted-border-color);
+    border-radius: var(--pico-border-radius);
+  }
+
+  .share-table td {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    width: auto;
+  }
+
+  .share-table .share-select {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .share-table .share-details {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .share-table .share-actions {
+    grid-column: 1 / -1;
+  }
+
+  .share-actions div {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .share-actions div:not(:empty) {
+    margin-top: 0.55rem;
+  }
+}

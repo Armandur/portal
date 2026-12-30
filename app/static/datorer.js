@@ -35,7 +35,7 @@ function dkBrytare(d) {
   const ruta = mjEl("input");
   ruta.type = "checkbox";
   ruta.setAttribute("role", "switch");
-  ruta.checked = d.brytare.pa;
+  ruta.defaultChecked = d.brytare.pa; // Som attribut, så mjSynka ser bytet.
   ruta.disabled = dkAndrar.has(d.namn);
   ruta.dataset.brytare = d.namn;
   ruta.dataset.nyckel = `brytare-${d.namn}`;
@@ -95,7 +95,7 @@ function dkAnsprak(d) {
     : mjEl("span", "muted", "Inget anspråk, datorn är ledig");
   return mjEl("div", "dk-ansprak", mjEl("span", "", lage), a
     ? dkKnapp("Släpp", "outline secondary", { slapp: namn, vard: d.namn, nyckel: `slapp-${d.namn}` })
-    : dkKnapp("Ta anspråk", "outline", { ta: namn, nyckel: `ta-${d.namn}` }));
+    : dkKnapp("Ta anspråk", "outline", { ta: namn, dator: d.namn, nyckel: `ta-${d.namn}` }));
 }
 
 // En 20-timmarskörning blir 1200 minuter, och det går inte att läsa.
@@ -146,7 +146,7 @@ function dkTjanst(e, antalAvTyp) {
 // ---- Korten ----
 
 function dkKort(d, antalPerTyp) {
-  return mjEl("article", `dk-kort ${d.registrerad ? "" : "okand"}`,
+  return mjId(mjEl("article", `dk-kort ${d.registrerad ? "" : "okand"}`,
     mjEl("div", "dk-huvud", mjEl("h3", "", d.namn), dkBrytare(d)),
     d.maskinvara && mjEl("p", "ep-meta muted",
       `${d.maskinvara}.${d.tar_fjarrjobb ? "" : " Tar inte emot fjärrjobb."}`),
@@ -156,14 +156,14 @@ function dkKort(d, antalPerTyp) {
       : mjEl("p", "ep-meta muted", "Inga modellservrar registrerade."),
     dkAnsprak(d),
     d.tar_fjarrjobb && mjEl("p", "ep-meta muted",
-      "Brytaren gäller fjärrjobb. Tjänsterna fortsätter när den är av."));
+      "Brytaren gäller fjärrjobb. Tjänsterna fortsätter när den är av.")), d.namn);
 }
 
 function dkRitaDatorer() {
   if (!dkDatorer) return;
   const antal = {};
   dkDatorer.forEach((d) => d.tjanster.forEach((e) => { antal[e.typ] = (antal[e.typ] || 0) + 1; }));
-  DK_DATORER.replaceChildren(...dkDatorer.map((d) => dkKort(d, antal)));
+  mjSynka(DK_DATORER, dkDatorer.map((d) => dkKort(d, antal)));
 }
 
 // ---- Hämtning ----
@@ -246,6 +246,36 @@ DK_DATORER.addEventListener("change", async (event) => {
   await dkHamtaJobb();
 });
 
+const ANSPRAK_DLG = document.getElementById("ansprak-dlg");
+
+// Svarar med det ifyllda namnet, eller null vid Ångra och Esc.
+function dkFragaNamn(dator) {
+  const falt = document.getElementById("ansprak-namn");
+  const fel = document.getElementById("ansprak-fel");
+  document.getElementById("ansprak-titel").textContent = `Ta anspråk på ${dator}?`;
+  falt.value = "portal-anvandare";
+  falt.removeAttribute("aria-invalid");
+  fel.hidden = true;
+  return new Promise((klart) => {
+    ANSPRAK_DLG.returnValue = "";
+    ANSPRAK_DLG.addEventListener("close",
+      () => klart(ANSPRAK_DLG.returnValue === "ta" ? falt.value.trim() : null), { once: true });
+    ANSPRAK_DLG.showModal();
+    falt.select();
+  });
+}
+
+document.getElementById("ansprak-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const falt = document.getElementById("ansprak-namn");
+  if (falt.value.trim()) return ANSPRAK_DLG.close("ta");
+  falt.setAttribute("aria-invalid", "true");
+  document.getElementById("ansprak-fel").hidden = false;
+  falt.focus();
+});
+document.getElementById("ansprak-angra").addEventListener("click", () => ANSPRAK_DLG.close(""));
+ANSPRAK_DLG.addEventListener("click", (e) => { if (e.target === ANSPRAK_DLG) ANSPRAK_DLG.close(""); });
+
 // Knappen sitter intill "Använd den här", så ett snett tryck får inte radera.
 async function dkFragaOmBorttagning(namn) {
   const e = dkDatorer.flatMap((d) => d.tjanster).find((t) => t.name === namn);
@@ -264,7 +294,7 @@ async function dkUtfor(knapp) {
     const svar = await apiFetch("/api/datorkraft/tjanster/aktiv", { method: "POST", body: JSON.stringify({ name: anvand }) });
     dkBesked(`Projekten pratar nu med ${svar.name} för ${svar.typ}.`);
   } else if (ta) {
-    const agare = prompt("Vem tar anspråket?", "portal-anvandare");
+    const agare = await dkFragaNamn(knapp.dataset.dator);
     if (agare === null) return;
     const svar = await apiFetch(`${tjanst(ta)}/ansprak`, { method: "POST", body: JSON.stringify({ agare, minuter: 60 }) });
     dkBesked(`${svar.ansprak.agare} har värden ${svar.vard} i 60 minuter.`);

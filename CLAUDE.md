@@ -28,9 +28,9 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
 - `app/config.py` - sökvägar, portar, TTL. Allt överridbart via env
   (se .env.example).
 - `app/database.py` - schema, init_db() med ALTER TABLE-guard-mönster
-  (`_ensure_column`), CRUD för services, reservations, shares
-  (delningar; äger både rad och fil i `data/shares/<uid>/`) och themes
-  (namngivna teman från tema-buildern; bara rad, ingen fil).
+  (`_ensure_column`) och CRUD för services, reservations och themes.
+- `app/delningar.py` - lagrar delningar i tabellen `shares` och filer i
+  `data/shares/<uid>/`. Hanterar filbyten, slutdatum och städning.
 - `app/ollama.py` - växlaren: vilken modellserver projekten pratar med.
   Varje endpoint har en tjänsttyp (`ollama`, `whisper`) och varje typ har
   en egen aktiv rad. `GET /api/ollama/active` svarar bara med ollama, andra
@@ -103,6 +103,10 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   (datorer, tjänster, jobb, anrop). Delar kod med `/api/modelljobb`,
   `/api/ollama` och `/api/fjarrjobb`, som svarar oförändrat. Alla ändrande
   routes har `kraver_eget_ursprung`.
+- `app/jobblista.py` - `GET /api/datorkraft/jobb`: alla pågående och de tio
+  senaste avslutade. Äldre hämtas med `fore_senast` och `fore_uuid`. Filtret
+  gäller de avslutade och sker i SQL. Sidan hämtar listan var femte sekund, så
+  lägg inte till fält som växer med antalet jobb. `/api/modelljobb` ger allt.
 - `app/anropsraknare.py` - räknar anrop till de gamla adresserna per mönster,
   dag och klientnamn (`X-Klient`, annars User-Agent utan version). Samlar i
   minnet och skriver var 60:e sekund till `anrop_gamla`, aldrig per anrop.
@@ -110,8 +114,12 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
 - Sidan `/datorkraft` - `templates/datorkraft.html`, `static/datorer.js`
   (datorkorten), `modelljobb.js` och `fjarrjobb.js` (jobbkorten),
   `datorkraft.js` (hämtning och omritning) och `datorkraft.css`. Startsidans
+  Korten byts bara när de har ändrats (`mjSynka`, noderna paras på
+  `data-id`). Rita därför aldrig en lista med `replaceChildren`. `#uuid` i
+  adressen visar det jobbet, oavsett ålder. Inga `prompt`, `confirm` eller
+  `alert`: frågor ställs i dialoger på sidan. Startsidans
   sammanfattning ritas av `static/ollama.js`. `/modelljobb` leder dit
-  (`routes/datorkraft_sidor.py`, inkopplad före pages.py).
+  (`routes/datorkraft_sidor.py`).
 - `app/beslut.py` - beslutsvyer (/beslut): Rasmus svarar per kort, agenten
   svarar under. Egna tabeller (`beslut_vyer`, `beslut_kort`, `beslut_svar`).
   Definitionen har beslutsvy-skillens `.beslut.json`-form och valideras i
@@ -127,8 +135,8 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   statusbedömning, reservationsstädning.
 - `app/ledger.py` - genererar och importerar
   `~/.claude/running-services.md`.
-- `app/routes/api.py` - JSON-API (/api/...), inkl. delnings-endpoints
-  (/api/shares), tema-endpoints (/api/themes; `.../tokens.css` serverar
+- `app/routes/api.py` - JSON-API (/api/...), inkl. tema-endpoints
+  (/api/themes; `.../tokens.css` serverar
   rå text/css), start/stopp av portalinstallerade systemd-tjänster
   (/api/services/{name}/start|stop) och testsessioner (/api/test-sessions,
   /api/test/{slug}...).
@@ -137,9 +145,9 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   `/endpoints?probe=1` och körs parallellt så en nedsläckt maskin inte lägger
   sin timeout ovanpå de andras.
 - `app/routes/pages.py` - kortvyn (/), tema-buildern (/tema),
-  dokumentationsvyn (/docs/{name}), delningsservering
-  (/share/{uid}/{filnamn}; .md renderas som läsvy) och testlistorna
-  (/test, /test/{slug}).
+  dokumentationsvyn (/docs/{name}) och testlistorna (/test, /test/{slug}).
+- `app/routes/delningar.py` - delningslistan (/delningar), delade filer
+  (/share/{uid}/{filnamn}) och delningarnas API (/api/shares).
 - `app/share_render.py` - renderar delade .md-filer till självbärande,
   sanerade HTML-läsvyer (inline CSS med portalens palett). render_text_page
   finns för framtida .txt.
@@ -263,10 +271,10 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   stdlib-rent utan multipart); portalen genererar `uid`
   (`secrets.token_hex(6)`), sparar filen i `data/shares/{uid}/` och en rad.
   Serveras med `content_disposition_type="inline"` så bilder/PDF/HTML visas
-  i webbläsaren. `database.py` äger hela livscykeln (rad + fil) så städning
-  tar bort båda atomärt. **TTL** (`SHARE_TTL_MINUTES`, default 120; `--ttl 0`
-  = aldrig) städas lazily vid `list_shares()`/`get_share()` och vid
-  appstart (`clean_expired_shares` i lifespan) - samma lata mönster som
+  i webbläsaren. `app/delningar.py` hanterar rader, filer och städning.
+  **TTL** (`SHARE_TTL_MINUTES`, default 120; `--ttl 0` = aldrig) städas
+  lazily vid `list_shares()`/`get_share()` och vid appstart
+  (`clean_expired_shares` i lifespan) - samma lata mönster som
   reservationer. Maxstorlek `SHARE_MAX_BYTES` (default 25 MB).
 - **Markdown-delningar renderas som läsvy.** Slutar filnamnet på
   `.md`/`.markdown` renderar `GET /share/{uid}/{fil}` källan server-side

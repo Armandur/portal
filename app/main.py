@@ -14,10 +14,16 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import BASE_DIR, PORTAL_PORT
-from app.database import clean_expired_shares, init_db, upsert_service
+from app.database import init_db, upsert_service
+from app.delningar import clean_expired_shares
 from app.ledger import import_ledger, write_ledger
 from app.ports import clean_dead_ephemeral_services
-from app.routes import api, beslut as beslut_routes, fjarrjobb as fjarrjobb_routes, modelljobb as modelljobb_routes, ollama as ollama_routes, pages
+from app.routes import api, pages
+from app.routes import beslut as beslut_routes
+from app.routes import delningar as delningar_routes
+from app.routes import fjarrjobb as fjarrjobb_routes
+from app.routes import modelljobb as modelljobb_routes
+from app.routes import ollama as ollama_routes
 from app import beslut, modelljobb, modelljobb_notis, ollama, testruns
 from app import anropsraknare
 from app.routes import datorkraft as datorkraft_routes, datorkraft_sidor
@@ -89,6 +95,7 @@ async def ogiltig_indata(request: Request, exc: RequestValidationError):
 app.add_middleware(anropsraknare.Raknare)
 app.mount("/static", StaticFiles(directory=BASE_DIR / "app" / "static"), name="static")
 app.include_router(api.router)
+app.include_router(delningar_routes.router)
 app.include_router(ollama_routes.router)
 app.include_router(modelljobb_routes.router)
 app.include_router(fjarrjobb_routes.router)

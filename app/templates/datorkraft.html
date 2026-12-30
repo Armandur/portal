@@ -70,6 +70,13 @@
         <button type="button" data-filter="grafikkort" aria-pressed="false">Grafikkort</button>
         <button type="button" data-filter="sprakmodell" aria-pressed="false">Språkmodell</button>
       </div>
+      <article id="dk-lank" class="fj-lista dk-lank" hidden>
+        <div class="dk-lank-huvud">
+          <h3>Länkat jobb</h3>
+          <button type="button" id="dk-lank-stang" class="outline secondary">Stäng</button>
+        </div>
+        <div id="dk-lank-jobb"></div>
+      </article>
       <article class="fj-lista">
         <h3 id="dk-kor-rubrik">Kör nu</h3>
         <div id="dk-kor"><p class="ep-meta muted">Laddar jobb...</p></div>
@@ -79,6 +86,7 @@
       <details>
         <summary id="dk-avslutade-rubrik">Avslutade</summary>
         <div id="dk-avslutade"></div>
+        <button type="button" id="dk-fler" class="outline" hidden>Visa fler</button>
       </details>
     </section>
     <footer>
@@ -97,6 +105,22 @@
       </header>
       <div id="mj-dlg-bild"></div>
       <div class="jamfor" id="mj-dlg-jamfor"></div>
+    </article>
+  </dialog>
+
+  <dialog id="ansprak-dlg" aria-labelledby="ansprak-titel">
+    <article>
+      <header><strong id="ansprak-titel"></strong></header>
+      <p>Nya grafikjobb väntar så länge du har anspråket. Processorjobb kör vidare, och språkmodellerna svarar som vanligt.</p>
+      <form id="ansprak-form" novalidate>
+        <label for="ansprak-namn">Ditt namn</label>
+        <input id="ansprak-namn" maxlength="80" autocomplete="off" aria-describedby="ansprak-fel">
+        <p id="ansprak-fel" class="dk-besked fel" role="alert" hidden>Skriv ett namn.</p>
+        <div class="fj-val">
+          <button type="submit">Ta anspråk i 60 minuter</button>
+          <button type="button" id="ansprak-angra" class="secondary outline">Ångra</button>
+        </div>
+      </form>
     </article>
   </dialog>
 
