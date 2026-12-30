@@ -175,7 +175,6 @@ def _forslag(post: dict, now: datetime, lage: tuple | None, portlage: dict | Non
             return None, None, None
         return None, None, {
             "grupp": grupp, "skal": skal, "tid": _tidstext(tid),
-            "stoppuppgifter": stadning_process.stoppuppgifter(portlage["pids"]),
         }
     sedan = _tidpunkt(post["nere_sedan"]) or now
     if grupp == "saknas":
@@ -204,6 +203,8 @@ def _bedom(poster, portar, enheter, containrar):
         sedan, saknas, forslag = _forslag(
             post, now, _lage(post, portar, enheter, containrar), portar.get(post["port"]), uptime,
         )
+        if forslag and forslag["grupp"] == "testserver":
+            forslag["stoppuppgifter"] = stadning_process.stoppuppgifter(post, poster, portar, enheter)
         behall = post["stadning_behall"]
         if (behall == _BEHALL["testserver"] and sedan is not None or
                 behall == _BEHALL["dod"] and sedan is None):

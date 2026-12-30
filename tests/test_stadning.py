@@ -165,9 +165,7 @@ class StadningTest(unittest.TestCase):
         self._process(123, 1, 7 * 86400 + 10)
         self._process(456, 123, 7 * 86400 - 1)
         self.assertEqual(self.lista()["forslag"], [])
-        ickegissad = "bakomliggande-enhet.service"
-        cgroup = f"0::/user.slice/user@{os.getuid()}.service/app.slice/{ickegissad}\n"
-        self._process(456, 123, 7 * 86400, cgroup)
+        self._process(456, 123, 7 * 86400)
         self.portar[62011]["has_unidentified_listener"] = True
         self.assertEqual(self.lista()["forslag"], [])
         del self.portar[62011]["has_unidentified_listener"]
@@ -175,16 +173,26 @@ class StadningTest(unittest.TestCase):
         self.assertEqual(post["grupp"], "testserver")
         self.assertEqual(post["stoppuppgifter"], [
             {"pid": 123, "program": "python3"},
-            {"kommando": f"systemctl --user stop -- {ickegissad}"},
+            {"pid": 456, "program": "python3"},
         ])
         self.assertNotIn("hemlig", str(post))
         self.assertEqual(self.andra("ta-bort", post).status_code, 409)
-        self.assertEqual(self.andra("behall", post).status_code, 200)
-        self.assertIsNotNone(db.get_service("testserver"))
         self.portar[62011] = {"pids": [999]}
         self._process(999, 1, 7 * 86400 + 5)
         self.assertEqual(self.lista()["forslag"], [])
         self.assertIsNone(db.get_service("testserver")["nere_sedan"])
+        self.portar[62011] = {"pids": [456]}
+        self.assertEqual(self.andra("behall", post).status_code, 200)
+        self.assertIsNotNone(db.get_service("testserver"))
+
+    def test_ogiltigt_registrerat_pid_ger_inget_forslag(self):
+        for registrerad in (0, 1):
+            with self.subTest(pid=registrerad):
+                self.post("ogiltig", 62019, pid=registrerad, created_at="2025-01-01T00:00:00")
+                self._process(900, registrerad, 8 * 86400)
+                self.portar[62019] = {"pids": [900]}
+                self.assertEqual(self.lista()["forslag"], [])
+                db.delete_service("ogiltig")
 
     def test_registreringen_maste_ocksa_vara_sju_dygn_gammal(self):
         self._process(123, 1, 8 * 86400)
@@ -400,6 +408,16 @@ class StadningTest(unittest.TestCase):
         self.assertEqual(docs.read_text(), "Exempel")
         self.assertEqual(logg.read_text(), "Exempel")
         self.assertIn("Port | PID", ledger.LEDGER_PATH.read_text())
+
+    def test_borttagning_nekar_nar_driftprovet_ar_mer_an_en_sekund_gammalt(self):
+        self.post("sen", None, kind="systemd", unit="sen.service")
+        post, = self.lista()["forslag"]
+        with patch.object(stadning, "time", SimpleNamespace(monotonic=iter((10.0, 11.001)).__next__)):
+            self.assertEqual(self.andra("ta-bort", post).status_code, 409)
+        self.assertIsNotNone(db.get_service("sen"))
+        with patch.object(stadning, "time", SimpleNamespace(monotonic=iter((10.0, 11.0)).__next__)):
+            self.assertEqual(self.andra("ta-bort", post).status_code, 200)
+        self.assertIsNone(db.get_service("sen"))
 
     def test_andrad_post_avvisas_aven_om_den_fortfarande_ar_ett_forslag(self):
         self.enterContext(patch.object(db, "now_iso", return_value=Klocka.tid.isoformat()))

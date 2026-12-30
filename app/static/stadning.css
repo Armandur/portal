@@ -1,5 +1,6 @@
 html:has(.stadning) {
   overflow-anchor: none;
+  --stadning-avstand: max(0.75rem, env(safe-area-inset-bottom));
 }
 
 .stadning [hidden] {
@@ -62,17 +63,17 @@ html:has(.stadning) {
 }
 
 html:has(#stadning-atgarder:not([hidden])) {
-  scroll-padding-bottom: 8rem;
+  scroll-padding-bottom: calc(var(--stadning-lada, 0px) + var(--stadning-avstand) + 0.75rem);
 }
 
 .stadning:has(#stadning-atgarder:not([hidden])) {
-  padding-bottom: 8rem;
+  padding-bottom: calc(var(--stadning-lada, 0px) + var(--stadning-avstand) + 0.75rem);
 }
 
 #stadning-atgarder {
   position: fixed;
   z-index: 2;
-  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  bottom: var(--stadning-avstand);
   inset-inline: max(0.75rem, calc((100% - 48rem) / 2));
   padding: 0.55rem;
   border: 1px solid var(--pico-muted-border-color);

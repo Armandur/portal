@@ -15,6 +15,7 @@ const bekrafta = document.getElementById("stadning-bekrafta");
 const rubrik = document.querySelector("h1");
 let sparar = false;
 let vantande = null;
+let beskedsfokus = rubrik;
 
 function element(tag, text) {
   const nod = document.createElement(tag);
@@ -40,12 +41,18 @@ function postnyckel(post) {
   return JSON.stringify([post.id, post.version, post.grupp, post.skal]);
 }
 
+function matAtgardsrad() {
+  const hojd = Math.ceil(atgardsrad.getBoundingClientRect().height);
+  document.documentElement.style.setProperty("--stadning-lada", `${hojd}px`);
+}
+
 function visaAtgardsrad() {
   const antal = markerade().length;
   massknapp.hidden = antal === 0;
   massknapp.textContent = `Ta bort markerade (${antal})`;
   meddelanderad.hidden = !besked.textContent;
   atgardsrad.hidden = massknapp.hidden && meddelanderad.hidden;
+  matAtgardsrad();
 }
 
 function visaBesked(text = "") {
@@ -91,6 +98,9 @@ function rad(post, valda) {
       stopp.textContent = uppgift.program ? `${uppgift.program}, PID ${uppgift.pid}` : `PID ${uppgift.pid}`;
     }
     uppgifter.append(stopp);
+  }
+  if (post.stoppuppgifter?.some(uppgift => !uppgift.kommando)) {
+    uppgifter.append(element("p", "Servern kan dela tjänst med annat. Stoppa bara serverns egen process."));
   }
   innehall.append(uppgifter);
   const knappar = element("div", "");
@@ -177,7 +187,8 @@ async function spara(atgard, poster, startknapp) {
     for (const kontroll of stadning.querySelectorAll("button, input")) kontroll.disabled = false;
     stadning.setAttribute("aria-busy", "false");
     sparar = false;
-    (fokus || rubrik).focus({ preventScroll: true });
+    beskedsfokus = fokus || rubrik;
+    beskedsfokus.focus({ preventScroll: true });
     window.scrollTo({ top: scrollY, behavior: "instant" });
   }
 }
@@ -201,7 +212,8 @@ async function ladda() {
 
 stangBesked.addEventListener("click", () => {
   visaBesked();
-  if (!massknapp.hidden) massknapp.focus();
+  const mal = !massknapp.hidden ? massknapp : beskedsfokus.isConnected ? beskedsfokus : rubrik;
+  mal.focus({ preventScroll: true });
 });
 forsok.addEventListener("click", ladda);
 massknapp.addEventListener("click", () => bekräfta(markerade(), massknapp));
@@ -226,4 +238,5 @@ window.addEventListener("pageshow", event => {
   rensaMarkering();
   if (event.persisted) ladda();
 });
+new ResizeObserver(matAtgardsrad).observe(atgardsrad);
 ladda();

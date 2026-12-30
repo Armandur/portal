@@ -250,28 +250,78 @@ def fler_floden(page, prov, bilder, bredd, tema):
     expect(page.locator("#stadning-sammanfattning")).to_be_hidden()
 
 
+def besked_vid_botten(page, prov, bilder, bredd, tema):
+    namn = prov.skapa("botten")
+    page.goto(prov.base + "/stadning")
+    kryss = markering(page, namn)
+    expect(kryss).to_be_visible()
+    kryss.check()
+
+    def neka(route):
+        if route.request.method == "POST":
+            route.abort()
+        else:
+            route.continue_()
+
+    page.route("**/api/stadning", neka)
+    startknapp = post(page, namn).get_by_role("button", name="Behåll", exact=True)
+    startknapp.click()
+    besked = page.locator("#stadning-besked")
+    expect(besked).to_contain_text("Portalen kunde inte slutföra åtgärden")
+    page.unroute("**/api/stadning", neka)
+    page.evaluate("window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'instant'})")
+    sista = page.locator("#testserver li").last
+    sista_namn = sista.get_attribute("data-post")
+    sista_knapp = sista.get_by_role("button", name="Behåll", exact=True)
+    assert sista_namn
+    knapp = sista_knapp.bounding_box()
+    lada = page.locator("#stadning-atgarder").bounding_box()
+    assert knapp and lada and lada["height"] > 128, lada
+    assert knapp["y"] >= 0 and knapp["y"] + knapp["height"] <= lada["y"], (knapp, lada)
+    page.screenshot(path=bilder / f"botten-{bredd}-{tema}.png")
+    sista_knapp.click()
+    expect(page.locator("#behallda").locator(post(page, sista_namn))).to_be_visible()
+    post(page, sista_namn).get_by_role("button", name="Ångra behåll").click()
+    expect(page.locator("#testserver").locator(post(page, sista_namn))).to_be_visible()
+
+    kryss.uncheck()
+    page.route("**/api/stadning", neka)
+    startknapp.click()
+    expect(besked).to_be_in_viewport()
+    stang = page.get_by_role("button", name="Stäng besked")
+    stang.focus()
+    page.keyboard.press("Enter")
+    expect(besked).to_be_hidden()
+    expect(startknapp).to_be_focused()
+    page.unroute("**/api/stadning", neka)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
     parser.add_argument("--db", required=True, type=Path)
     parser.add_argument("--bilder", required=True, type=Path)
-    parser.add_argument("--bredd", type=int, choices=(390, 1280))
+    parser.add_argument("--bredd", type=int, choices=(320, 390, 1280))
     parser.add_argument("--tema", choices=("light", "dark"))
     args = parser.parse_args()
     args.bilder.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw, pw.chromium.launch() as browser:
-        for bredd in (args.bredd,) if args.bredd else (390, 1280):
+        for bredd in (args.bredd,) if args.bredd else (320, 390, 1280):
             for tema in (args.tema,) if args.tema else ("light", "dark"):
                 context = browser.new_context(
-                    viewport={"width": bredd, "height": 850}, color_scheme=tema,
-                    has_touch=bredd == 390,
+                    viewport={"width": bredd, "height": 568 if bredd == 320 else 850}, color_scheme=tema,
+                    has_touch=bredd <= 390,
                 )
                 page = context.new_page()
                 fel = []
                 page.on("pageerror", lambda exc: fel.append(str(exc)))
                 prov = Provposter(args.base.rstrip("/"), args.db.resolve(), page.request)
                 try:
-                    kontrollera(page, prov, args.bilder, bredd, tema)
+                    if bredd >= 390:
+                        kontrollera(page, prov, args.bilder, bredd, tema)
+                        page.unroute_all()
+                    if bredd <= 390:
+                        besked_vid_botten(page, prov, args.bilder, bredd, tema)
                     assert not fel, fel
                 finally:
                     prov.stada()
