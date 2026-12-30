@@ -90,6 +90,12 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   port. Nya styrande routes på sidan ska ha samma spärr. Sidans del ligger
   i `static/fjarrjobb.js`. Den och `modelljobb.js` bygger allt som DOM-noder
   med `mjEl`, aldrig med innerHTML.
+- `app/lan.py` - lån av kärnor, minne och grafikminne (tabellen `lan`), så att
+  flera jobb kör samtidigt. Taket står i datorregistret (`lan_*`). Portalen
+  beviljar i samma transaktion som jobbets rapport sparas, och håller
+  anspråket i växlaren så länge något lån har grafikminne. Lånet är en plan,
+  datorns egen kontroll i fjarrjobb är spärren. Avtalet och turordningen
+  står i fjarrjobbs `docs/portal-kontrakt.md`.
 - `app/datorer.py` - datorregistret (tabellen `datorer`). **Koden är
   sanningen:** `_DATORER` skrivs in vid start, och ingen route får lägga till
   en dator eller ändra ssh-alias, maskinvara, tillåten data eller om den tar
