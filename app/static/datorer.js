@@ -246,6 +246,17 @@ DK_DATORER.addEventListener("change", async (event) => {
   await dkHamtaJobb();
 });
 
+// Knappen sitter intill "Använd den här", så ett snett tryck får inte radera.
+async function dkFragaOmBorttagning(namn) {
+  const e = dkDatorer.flatMap((d) => d.tjanster).find((t) => t.name === namn);
+  if (!e) return false;
+  const foljd = e.is_active
+    ? ` Tjänsten är aktiv. Projekten som använder ${e.typ} får då ingen adress.` : "";
+  const val = await fjFraga(`Ta bort ${e.name}?`, `${e.name} på ${e.url} tas bort ur portalen.${foljd}`,
+    [["tabort", "Ta bort", "fara"], ["", "Ångra", "secondary outline"]]);
+  return val === "tabort";
+}
+
 async function dkUtfor(knapp) {
   const { anvand, tabort, ta, slapp } = knapp.dataset;
   const tjanst = (namn) => `/api/datorkraft/tjanster/${encodeURIComponent(namn)}`;
@@ -261,6 +272,7 @@ async function dkUtfor(knapp) {
     await apiFetch(`${tjanst(slapp)}/ansprak`, { method: "DELETE" });
     dkBesked(`Anspråket på värden ${knapp.dataset.vard} släppt.`);
   } else {
+    if (!await dkFragaOmBorttagning(tabort)) return;
     await apiFetch(tjanst(tabort), { method: "DELETE" });
     dkBesked(`${tabort} borttagen.`);
   }
@@ -278,6 +290,8 @@ DK_DATORER.addEventListener("click", async (event) => {
   }
   dkUpptagen = false;
   await dkHamtaDatorer();
+  // Omritningen byter ut knappen, så tangentbordets plats sätts tillbaka.
+  document.querySelector(`[data-nyckel="${CSS.escape(knapp.dataset.nyckel)}"]`)?.focus({ preventScroll: true });
   await dkSondera();
 });
 
