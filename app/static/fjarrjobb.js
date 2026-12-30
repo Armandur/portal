@@ -16,6 +16,28 @@ function fjVisaFel(text) {
   p.textContent = text || "";
 }
 
+// ---- Lån av datorns kärnor och minne ----
+
+const fjGbText = (n) => n.toLocaleString("sv-SE", { maximumFractionDigits: 1 });
+const fjKarnor = (n) => `${n} ${n === 1 ? "kärna" : "kärnor"}`;
+
+function fjResurser(r) {
+  const delar = [fjKarnor(r.karnor), `${fjGbText(r.minne_gb)} GB minne`];
+  if (r.grafikminne_mb) delar.push(`${fjGbText(r.grafikminne_mb / 1024)} GB grafikminne`);
+  return `${delar.slice(0, -1).join(", ")} och ${delar.at(-1)}`;
+}
+
+// Raden på jobbkortet: vad jobbet lånar, eller vad ett köande jobb behöver.
+function fjLan(j) {
+  if (!j.fjarr || fjSlutat(j)) return null;
+  const lan = dkDator(j.fjarr.dator)?.lan;
+  if (!lan) return null;
+  const mitt = lan.lantagare.find((x) => x.uuid === j.uuid);
+  if (mitt) return `lånar ${fjResurser(mitt)}`;
+  if (!fjVantar(j)) return j.fjarr.behov ? null : "räknas som hela utrymmet, äldre klient";
+  return j.fjarr.behov ? `behöver ${fjResurser(j.fjarr.behov)}` : null;
+}
+
 // ---- Delar av ett jobbkort, anropade från mjJobbNod ----
 
 function fjPlats(j) {

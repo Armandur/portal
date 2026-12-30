@@ -4,7 +4,8 @@ Allt bygger på samma data som de gamla adresserna. Här läggs bara det till
 som sidan Datorkraft behöver.
 """
 
-from app import datorer, fjarrjobb, modelljobb
+from app import datorer, fjarrjobb, lan, modelljobb
+from app.database import get_conn
 
 _GAMMAL_BILD = "/api/modelljobb/"
 _NY_BILD = "/api/datorkraft/jobb/"
@@ -38,8 +39,14 @@ def _dator(namn: str, rad: dict | None, tjanster: list[dict]) -> dict:
         "brytare": fjarrjobb.brytare(namn) if rad.get("tar_fjarrjobb") else None,
         "ansprak": tjanster[0]["ansprak"] if tjanster else None,
         "ollama_minne_mb": _ollamaminne(tjanster),
+        "lan": _lan(rad) if rad else None,
         "tjanster": tjanster,
     }
+
+
+def _lan(rad: dict) -> dict | None:
+    with get_conn() as conn:
+        return lan.oversikt(conn, rad, fjarrjobb.AVSLUTAT_TYST_SEKUNDER)
 
 
 def datorlista(endpoints: list[dict]) -> list[dict]:

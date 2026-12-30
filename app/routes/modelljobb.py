@@ -63,6 +63,13 @@ class GpuIn(In):
     belastning: float | None = Field(None, ge=0, le=100)
 
 
+class BehovIn(In):
+    """Vad jobbet behöver låna. Det som saknas får portalens standardvärde."""
+    karnor: int | None = Field(None, ge=1, le=1024)
+    minne_gb: float | None = Field(None, gt=0, le=TAL_MAX)
+    grafikminne_mb: int | None = Field(None, ge=0, le=TAL_MAX)
+
+
 class FjarrIn(In):
     """Var jobbet körs och hur det går. Jobb med fältet får `styr` i svaret."""
     # Ett namn ur datorregistret, eller reservdatorn ubuntu-ai.
@@ -74,6 +81,10 @@ class FjarrIn(In):
     # Blir en länk på sidan, så andra scheman än http och https avvisas.
     resultat: str | None = Field(None, max_length=2000, pattern=r"^https?://\S+$")
     gpu: GpuIn | None = None
+    # Utelämnat: en äldre klient, som räknas som att den tar hela datorn.
+    behov: BehovIn | None = None
+    # Falskt medan klienten väntar ut ett nej från datorn. Då lånas inget.
+    lan_onskas: bool = True
 
     @field_validator("dator")
     @classmethod

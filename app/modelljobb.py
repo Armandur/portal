@@ -20,7 +20,7 @@ import shutil
 import sqlite3
 import time
 
-from app import config, fjarrjobb, modelljobb_notis, ollama
+from app import config, fjarrjobb, lan, modelljobb_notis, ollama
 from app.database import _ensure_column, get_conn
 
 logger = logging.getLogger(__name__)
@@ -204,10 +204,10 @@ def _for_gammal(data: dict, tidigare: sqlite3.Row | None) -> bool:
     return ny is not None and sparad is not None and ny < sparad
 
 
-def _svar(uuid: str, fjarr: dict | None) -> dict:
+def _svar(uuid: str, fjarr: dict | None, utlaning: dict | None = None) -> dict:
     jobb = hamta(uuid)
     if fjarr:
-        jobb["styr"] = fjarrjobb.styr(uuid, fjarr["dator"])
+        jobb["styr"] = fjarrjobb.styr(uuid, fjarr["dator"], utlaning)
     return jobb
 
 
@@ -232,7 +232,14 @@ def spara(uuid: str, data: dict) -> dict:
     fel = [{**f, "tid": flytta(f.get("tid")) or nu} for f in data["fel"][-20:]]
 
     fjarr = data.get("fjarr")
-    namn = _endpointnamn(data["endpoint"])
+    if fjarr and fjarr.get("behov") is not None:
+        fjarr = {**fjarr, "behov": lan.behov(fjarr["behov"], fjarr.get("kraver_gpu", False))}
+    elif fjarr:
+        # Äldre klienter ska få tillbaka exakt de fält de skickade.
+        fjarr = {k: v for k, v in fjarr.items() if k not in ("behov", "lan_onskas")}
+    data = {**data, "fjarr": fjarr}
+    # Utlåningen sköter anspråket för jobb med behov, så att flera kan dela det.
+    namn = None if fjarr and fjarr.get("behov") else _endpointnamn(data["endpoint"])
     with get_conn() as conn:
         # Skrivlåset före läsningen, så två rapporter inte kan gå om varandra.
         conn.execute("BEGIN IMMEDIATE")
@@ -245,8 +252,8 @@ def spara(uuid: str, data: dict) -> dict:
         conn.execute(
             """INSERT INTO modelljobb (uuid, beskrivning, projekt, agare, endpoint, host,
                    pid, version, start, senast, klar, spar, fel, aktuell, tog_ansprak,
-                   ansprak_konflikt, prompt, notis, fjarr, skickad, konr)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                   ansprak_konflikt, prompt, notis, fjarr, skickad, vantat_fran, konr)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                    (SELECT COALESCE(MAX(konr), 0) + 1 FROM modelljobb))
                ON CONFLICT(uuid) DO UPDATE SET
                    beskrivning = excluded.beskrivning, projekt = excluded.projekt,
@@ -259,6 +266,7 @@ def spara(uuid: str, data: dict) -> dict:
                    prompt = excluded.prompt, notis = excluded.notis,
                    fjarr = excluded.fjarr,
                    skickad = COALESCE(excluded.skickad, modelljobb.skickad),
+                   vantat_fran = COALESCE(modelljobb.vantat_fran, excluded.vantat_fran),
                    konr = COALESCE(modelljobb.konr, excluded.konr)""",
             (
                 uuid, data["beskrivning"], data.get("projekt"), data.get("agare"),
@@ -269,9 +277,11 @@ def spara(uuid: str, data: dict) -> dict:
                 int(tog), konflikt, data.get("prompt"), int(data.get("notis", True)),
                 json.dumps(fjarr, ensure_ascii=False) if fjarr else None,
                 data.get("skickad"),
+                nu if fjarr and fjarr.get("lage") == "vantar" else None,
             ),
         )
-    jobb = _svar(uuid, fjarr)
+        utlaning = fjarrjobb.lan_efter_rapport(conn, uuid, fjarr, data["klar"])
+    jobb = _svar(uuid, fjarr, utlaning)
     modelljobb_notis.efter_rapport(jobb, var_klar=bool(tidigare and tidigare["klar"]))
     return jobb
 
@@ -411,6 +421,7 @@ def lista() -> dict:
 def ta_bort(uuid: str) -> bool:
     validera_uuid(uuid)
     with get_conn() as conn:
+        lan.slapp(conn, uuid)
         cur = conn.execute("DELETE FROM modelljobb WHERE uuid = ?", (uuid,))
         conn.execute("DELETE FROM modelljobb_preview WHERE jobb = ?", (uuid,))
     shutil.rmtree(_katalog(uuid), ignore_errors=True)

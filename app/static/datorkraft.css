@@ -13,6 +13,10 @@
 .dk-matt { display: grid; grid-template-columns: 7rem minmax(2rem, 1fr) auto; align-items: center;
   gap: .6rem; font-size: .85rem; margin-top: .35rem; }
 .dk-varde { text-align: right; }
+.dk-lan { margin-top: .6rem; }
+.dk-lan p { margin: 0; }
+.dk-lantagare { margin: .25rem 0 0; padding-left: 1.1rem; }
+.dk-lantagare li { margin: 0; overflow-wrap: anywhere; }
 .dk-tjanst { margin-top: .7rem; }
 .dk-tjanst + .dk-tjanst { border-top: 1px dashed var(--pico-muted-border-color); padding-top: .7rem; }
 .dk-tjanst-huvud { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; }
