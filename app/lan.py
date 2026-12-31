@@ -24,7 +24,7 @@ import logging
 import sqlite3
 import time
 
-from app import datorer, egenlast, kortid, ollama, val
+from app import datorer, egenlast, hemmakrav, kortid, ollama, val
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +146,11 @@ def _ledigt(conn, dator: str, hogst: dict, nu: float, tyst: int) -> tuple[dict, 
     return ledigt, vilka
 
 
+def _hinder(namn: str, minne_gb: float = 0) -> str | None:
+    """Varför datorn inte tar ett nytt jobb just nu."""
+    return egenlast.hinder(namn, minne_gb) or hemmakrav.hinder(namn)
+
+
 def _datorlista(pa) -> dict:
     """Det valet behöver veta om varje dator som lånar ut något."""
     return {d["namn"]: {"tak": tak(d), "brytare": pa(d["namn"]), "data": d["data"],
@@ -211,13 +216,18 @@ def _prova(conn, uuid: str, krav: dict, lista: dict, nu: float,
     if not kan:
         return None, None, "; ".join(nej) or "datorn som väljs efter ett nej"
     ledigt, vilka, annan = {}, {}, {}
+    ko = _ko(conn, uuid, lista, nu, ko_tyst)
+    # Datorerna som det här jobbet eller ett äldre i kön kan få.
+    berorda = set(kan).union(*(val.tillatna(j["krav"], lista)[0] for j in ko))
     for namn, d in lista.items():
         ledigt[namn], vilka[namn] = _ledigt(conn, namn, d["tak"], nu, tyst)
         annan[namn] = _annans_ansprak(conn, namn)
         egenlast.begransa(namn, ledigt[namn])
+        # En påslagen dator som hoppas över får ingen plats sparad åt äldre jobb heller.
+        if namn in berorda and hemmakrav.hinder(namn):
+            ledigt[namn] = dict.fromkeys(RESURSER, 0)
     upptagna = {n for n, agare in annan.items() if agare}
-    reserverat = val.placera(_ko(conn, uuid, lista, nu, ko_tyst), lista, ledigt, upptagna,
-                             FORBIGANG_SEKUNDER)
+    reserverat = val.placera(ko, lista, ledigt, upptagna, FORBIGANG_SEKUNDER)
     vill = krav["behov"]
     mojliga = [n for n in kan if not (vill["grafikminne_mb"] and n in upptagna)]
     passar = [n for n in mojliga if val.ryms(vill, ledigt[n])]
@@ -225,12 +235,12 @@ def _prova(conn, uuid: str, krav: dict, lista: dict, nu: float,
         tider = kortid.medianer(conn, krav["sort"])
         vald, skal = val.valj(passar, lista, tider)
         andra = [n for n in mojliga if n not in passar and n not in reserverat
-                 and not egenlast.hinder(n, vill["minne_gb"])]
+                 and not _hinder(n, vill["minne_gb"])]
         vanta = _hellre_vanta(conn, vald, andra, vill, ledigt, tider, nu)
         return (None, None, vanta) if vanta else (vald, skal, None)
     hinder, orkar_inte = [], []
     for namn in kan:
-        if nu_hinder := egenlast.hinder(namn, vill["minne_gb"]):
+        if nu_hinder := _hinder(namn, vill["minne_gb"]):
             orkar_inte.append(nu_hinder)
             continue
         if namn not in mojliga:
@@ -302,6 +312,9 @@ def rapport(conn: sqlite3.Connection, uuid: str, fjarr: dict | None, klar: bool,
         return (None if not d else {"beviljat": False, "tak": d["tak"], **vill}), {}
     krav = _krav(fjarr, lista)
     kan = val.tillatna(krav, lista)[0]
+    # Håller svaret färskt så länge jobb som kan använda datorn hör av sig.
+    for namn in kan:
+        hemmakrav.skal(namn)
     if fjarr["lage"] == "kor":
         d = lista.get(fjarr["dator"])
         if not d:
@@ -317,7 +330,7 @@ def rapport(conn: sqlite3.Connection, uuid: str, fjarr: dict | None, klar: bool,
     # Ett beviljat jobb byter inte dator så länge den får ta jobbet.
     vald = har["dator"] if har and har["dator"] in kan else None
     # Ett lån som inte har börjat användas lämnas tillbaka när datorn inte orkar.
-    if vald and egenlast.hinder(vald, vill["minne_gb"]):
+    if vald and _hinder(vald, vill["minne_gb"]):
         vald = None
     if har and not vald:
         slapp(conn, uuid)
@@ -359,7 +372,7 @@ def aldre_far_starta(conn: sqlite3.Connection, dator: str) -> bool:
     return not _aktiva(conn, dator, time.time())
 
 
-def oversikt(conn: sqlite3.Connection, dator: dict, tyst: int) -> dict | None:
+def oversikt(conn: sqlite3.Connection, dator: dict, tyst: int, paslagen: bool) -> dict | None:
     """Det sidan visar om datorns lån."""
     hogst = tak(dator)
     if not hogst:
@@ -373,4 +386,6 @@ def oversikt(conn: sqlite3.Connection, dator: dict, tyst: int) -> dict | None:
     lanat = {r: min(hogst[r], sum(x[r] for x in lantagare)) for r in RESURSER}
     return {"tak": hogst, "lanat": lanat, "lantagare": lantagare,
             "fria_karnor": max(0, (dator["karnor"] or 0) - hogst["karnor"]),
-            "hinder": egenlast.hinder(dator["namn"])}
+            "hinder": egenlast.hinder(dator["namn"]),
+            # Frågas bara när datorn är påslagen.
+            "hoppas_over": hemmakrav.skal(dator["namn"]) if paslagen else None}

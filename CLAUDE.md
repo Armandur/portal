@@ -104,6 +104,13 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
 - `app/egenlast.py` - belastning och ledigt minne på ubuntu-ai, där portalen
   kör. Är gränsen nådd får inget jobb nytt lån där, och väntetexten och kortet
   säger varför. Gränserna är desamma som i fjarrjobbs `datorer.toml`.
+- `app/hemmakrav.py` - kraven för en dator som lämnar hemmet (rasmus-laptop3):
+  hemma, laddare ansluten och låst i tio minuter. Frågar i bakgrunden, aldrig
+  under skrivlåset, och bara när ett jobb kan använda datorn eller kortet
+  visas med brytaren på. Ett nej gäller i fyra minuter, så frågorna inte håller
+  datorn vaken. `lan.py` anropar den på samma ställen som `egenlast`. Samma
+  regler finns i fjarrjobbs `krav.py`, så ändra båda. Datorn är
+  inkopplad sedan 31 december 2026. Prov i `tests/test_hemmakrav.py`.
 - `app/datorer.py` - datorregistret (tabellen `datorer`). **Koden är
   sanningen:** `_DATORER` skrivs in vid start, och ingen route får lägga till
   en dator eller ändra ssh-alias, maskinvara, tillåten data eller om den tar

@@ -18,7 +18,7 @@ PROV = "prov-gpu"
 
 class FleraDatorerTest(unittest.TestCase):
     def setUp(self):
-        koppla = patch.object(datorer, "URKOPPLADE", {datorer.RESERV})
+        koppla = patch.object(datorer, "URKOPPLADE", {datorer.RESERV, "rasmus-laptop3"})
         koppla.start()
         self.addCleanup(koppla.stop)
         self.tmp = tempfile.TemporaryDirectory()

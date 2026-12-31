@@ -27,7 +27,7 @@ class ValTest(unittest.TestCase):
         config.MODELLJOBB_DIR = Path(self.tmp.name) / "modelljobb"
         db.init_db()
         ollama.ensure_seed()
-        koppla = patch.object(datorer, "URKOPPLADE", set() if self.inkopplad else {UB})
+        koppla = patch.object(datorer, "URKOPPLADE", {"rasmus-laptop3"} if self.inkopplad else {UB, "rasmus-laptop3"})
         koppla.start()
         self.addCleanup(koppla.stop)
         # Proven får inte bero på hur belastad datorn är som kör dem.

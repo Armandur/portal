@@ -54,13 +54,17 @@ _FALT = ("namn", "maskinvara", "karnor", "tradar", "minne_gb", "grafikkort",
 # sin egen, som på ubuntu-ai. `ordning` är hastigheten: lägst tal väljs först
 # när det saknas tidigare körtider.
 # Mätningen bakom talen finns i fjarrjobb, docs/matning-dator3.md och
-# docs/matning-ubuntu-ai.md.
+# docs/matning-ubuntu-ai.md och docs/matning-laptop3.md.
+# rasmus-laptop3 lämnar hemmet. Kraven för den står i app/hemmakrav.py. Den saknar
+# ssh_alias, så sidan frågar den aldrig om belastning.
 _DATORER = (
     ("rasmus-dator3", "Ryzen 7 9800X3D, 61,5 GB minne, RTX 3080 Ti", 8, 16, 61.5,
      "NVIDIA GeForce RTX 3080 Ti", 12288, 1, "rasmus-dator3", '["oppet", "hemma"]',
      6, 24, 10240, "windows", '["atlas", "bygge", "torch", "triposg", "warp", "webb"]', 1),
+    ("rasmus-laptop3", "Ryzen 7 PRO 7840U, 30,7 GB minne", 8, 16, 30.7, None, None, 1, None,
+     '["oppet", "hemma"]', 6, 10, 0, "linux", None, 2),
     (RESERV, "Core i5-10400T, 31 GB minne", 6, 12, 31.0, None, None, 1, None,
-     '["oppet", "hemma"]', 3, 8, 0, "linux", None, 2),
+     '["oppet", "hemma"]', 3, 8, 0, "linux", None, 3),
     ("tervo2", "Unraid-servern, RTX 2080 Ti", None, None, None,
      "NVIDIA GeForce RTX 2080 Ti", 11264, 0, None, '["oppet", "hemma"]',
      None, None, None, None, "[]", None),

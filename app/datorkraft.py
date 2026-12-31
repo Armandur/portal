@@ -45,8 +45,9 @@ def _dator(namn: str, rad: dict | None, tjanster: list[dict]) -> dict:
 
 
 def _lan(rad: dict) -> dict | None:
+    paslagen = fjarrjobb.brytare(rad["namn"])["pa"]
     with get_conn() as conn:
-        return lan.oversikt(conn, rad, fjarrjobb.AVSLUTAT_TYST_SEKUNDER)
+        return lan.oversikt(conn, rad, fjarrjobb.AVSLUTAT_TYST_SEKUNDER, paslagen)
 
 
 def datorlista(endpoints: list[dict]) -> list[dict]:
