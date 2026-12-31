@@ -93,6 +93,7 @@ function dkLan(d) {
       + `${fjGbText(lanat.minne_gb)} av ${fjGbText(tak.minne_gb)} GB minne${kort}. `
       + `${fjKarnor(lan.fria_karnor)} lånas aldrig ut.`),
     lan.hinder && mjEl("p", "ep-meta dk-hinder", `Nya jobb väntar. ${lan.hinder}.`),
+    lan.hoppas_over && mjEl("p", "ep-meta dk-hinder", `Hoppas över just nu: ${lan.hoppas_over}.`),
     lantagare.length > 0 && mjEl("ul", "dk-lantagare", lantagare.map((x) => mjEl("li", "ep-meta muted",
       mjEl("strong", "", x.beskrivning), x.projekt ? ` (${x.projekt})` : "",
       x.hela ? ": hela utrymmet, äldre klient" : `: ${fjResurser(x)}`))));
