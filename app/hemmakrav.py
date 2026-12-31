@@ -1,8 +1,9 @@
-"""Kraven för en dator som lämnar hemmet: hemma, laddare ansluten och ledig i tio minuter.
+"""Kraven för en dator som lämnar hemmet: hemma, laddare ansluten och inte i vänteläge.
 
-Samma regler som fjarrjobbs krav.py. Ledig betyder att skärmen har varit låst i tio
-minuter. Går något inte att avgöra är svaret nej. Klienten kontrollerar själv före
-start och under jobbet. Portalen kontrollerar bara för att slippa ge lån i onödan.
+Samma regler som fjarrjobbs krav.py. Om någon använder datorn spelar ingen roll, brytaren
+på sidan Datorkraft är av och på. Går något inte att avgöra är svaret nej. Klienten
+kontrollerar själv före start och under jobbet. Portalen kontrollerar bara för att slippa
+ge lån i onödan.
 
 Portalen frågar i bakgrunden, aldrig under skrivlåset, och bara när ett jobb kan
 använda datorn eller sidan visas. Ett nej gäller i fyra minuter. Det är längre än
@@ -23,7 +24,6 @@ DATORER = {
     "rasmus-laptop3": {"ssh": "rasmus-laptop3", "tailnet": "100.100.2.69", "hemnat": "192.168.1.0/24"},
 }
 
-LEDIG_MIN = 10
 # Sekunder ett svar gäller innan portalen frågar igen.
 JA_SEKUNDER = 30
 NEJ_SEKUNDER = 240
@@ -32,19 +32,11 @@ SLAPP_SEKUNDER = 60
 
 _SSH = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
         "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]
-# Händelse 506 i Windows logg betyder vänteläge, 507 att datorn kom ur det. En rad per
-# inloggad session: låsflaggan (0 = låst) och minuter sedan den låstes.
+# Händelse 506 i Windows logg betyder vänteläge, 507 att datorn kom ur det.
 PS = r"""$ProgressPreference='SilentlyContinue'
 'strom=' + @(Get-CimInstance -Namespace root\wmi BatteryStatus -ErrorAction Stop | Where-Object PowerOnline).Count
 try { 'vila=' + (Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Power';Id=506,507} -MaxEvents 1 -ErrorAction Stop).Id }
-catch { if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { 'vila=507' } }
-Add-Type 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("wtsapi32.dll")] static extern bool WTSQuerySessionInformationW(IntPtr s, int id, int c, out IntPtr b, out int n); public static int Flaggor(int id) { IntPtr b; int n; if (!WTSQuerySessionInformationW(IntPtr.Zero, id, 25, out b, out n)) return -9; return Marshal.ReadInt32(b, 16); } }'
-$ui = @(Get-Process LogonUI -ErrorAction SilentlyContinue)
-foreach ($s in @(Get-Process explorer -ErrorAction SilentlyContinue).SessionId | Sort-Object -Unique) {
-  $l = $ui | Where-Object SessionId -eq $s | Select-Object -First 1
-  'session=' + $s + ' las=' + [W]::Flaggor($s) + ' minuter=' + $(if ($l) { [int][math]::Floor(((Get-Date) - $l.StartTime).TotalMinutes) } else { -1 })
-}"""
-_SESSION = re.compile(r"session=\d+ las=(-?\d+) minuter=(-?\d+)")
+catch { if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { 'vila=507' } }"""
 
 _svar: dict[str, tuple[float, str | None]] = {}
 _pagar: set[str] = set()
@@ -74,13 +66,6 @@ def _tolka(ut: str) -> str | None:
         return "laddaren är inte i"
     if varden["vila"] == "506":
         return "den är i vänteläge"
-    sessioner = [_SESSION.fullmatch(r) for r in rader if r.startswith("session=")]
-    if not sessioner or not all(sessioner):
-        return "det går inte att se om den är ledig"
-    if any(s[1] != "0" for s in sessioner):
-        return "den är inte låst, så Rasmus kan använda den"
-    if any(int(s[2]) < LEDIG_MIN for s in sessioner):
-        return f"den har inte varit låst i {LEDIG_MIN} minuter"
     return None
 
 
