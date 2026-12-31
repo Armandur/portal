@@ -105,8 +105,8 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   en dator eller ändra ssh-alias, maskinvara, tillåten data eller om den tar
   emot jobb, eftersom portalen saknar inloggning. En modellserver hör till
   datorn i sitt fält `vard`. Värdar utan rad visas med sina tjänster.
-  ubuntu-ai är alltid giltigt i rapporterna. Så länge den står i
-  `URKOPPLADE` har den ingen rad, inget kort och får inga jobb.
+  ubuntu-ai är inkopplad sedan 31 december 2026. En dator i `URKOPPLADE`
+  har ingen rad, inget kort och får inga jobb.
 - `app/datorlage.py` - processor, minne och grafikkort över ssh, bara
   läsande, en fråga åt gången och 12 s cache per dator. Kommandot förutsätter
   Windows. Bara datorer med `ssh_alias` frågas, så tervo2 får aldrig ssh.
