@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from app import database as db
 from app import datorer, modelljobb
@@ -8,6 +9,9 @@ from app import datorer, modelljobb
 
 class DatorregisterTest(unittest.TestCase):
     def setUp(self):
+        koppla = patch.object(datorer, "URKOPPLADE", {datorer.RESERV})
+        koppla.start()
+        self.addCleanup(koppla.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.original = db.DB_PATH
         db.DB_PATH = Path(self.tmp.name) / "portal.db"

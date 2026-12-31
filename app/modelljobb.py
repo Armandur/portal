@@ -207,8 +207,25 @@ def _for_gammal(data: dict, tidigare: sqlite3.Row | None) -> bool:
 def _svar(uuid: str, fjarr: dict | None, utlaning: dict | None = None) -> dict:
     jobb = hamta(uuid)
     if fjarr:
-        jobb["styr"] = fjarrjobb.styr(uuid, fjarr["dator"], utlaning)
+        # Den sparade datorn gäller, eftersom portalen kan ha valt en annan.
+        jobb["styr"] = fjarrjobb.styr(uuid, (jobb.get("fjarr") or fjarr)["dator"], utlaning)
     return jobb
+
+
+def _behall_skal(fjarr: dict | None, tidigare: sqlite3.Row | None) -> dict | None:
+    """Skälet till valet av dator följer jobbet. `_ratt_skal` rensar ett inaktuellt."""
+    if not fjarr or not fjarr.get("val") or not tidigare or not tidigare["fjarr"]:
+        return fjarr
+    forra = json.loads(tidigare["fjarr"])
+    return {**fjarr, "skal": forra["skal"]} if forra.get("skal") else fjarr
+
+
+def _ratt_skal(fjarr: dict) -> dict:
+    """Skälet börjar med datorns namn och gäller bara medan jobbet är på den datorn."""
+    skal = fjarr.get("skal")
+    if skal and not skal.startswith(f"{fjarr['dator']}:"):
+        return {**fjarr, "skal": None}
+    return fjarr
 
 
 def spara(uuid: str, data: dict) -> dict:
@@ -234,9 +251,11 @@ def spara(uuid: str, data: dict) -> dict:
     fjarr = data.get("fjarr")
     if fjarr and fjarr.get("behov") is not None:
         fjarr = {**fjarr, "behov": lan.behov(fjarr["behov"], fjarr.get("kraver_gpu", False))}
+        if fjarr.get("val") is None:
+            fjarr.pop("val", None)
     elif fjarr:
         # Äldre klienter ska få tillbaka exakt de fält de skickade.
-        fjarr = {k: v for k, v in fjarr.items() if k not in ("behov", "lan_onskas")}
+        fjarr = {k: v for k, v in fjarr.items() if k not in ("behov", "lan_onskas", "val")}
     data = {**data, "fjarr": fjarr}
     # Utlåningen sköter anspråket för jobb med behov, så att flera kan dela det.
     namn = None if fjarr and fjarr.get("behov") else _endpointnamn(data["endpoint"])
@@ -248,6 +267,7 @@ def spara(uuid: str, data: dict) -> dict:
             conn.rollback()
             return _svar(uuid, fjarr)
         start = flytta(data.get("start")) or (tidigare["start"] if tidigare else nu)
+        fjarr = _behall_skal(fjarr, tidigare)
         tog, konflikt = _hantera_ansprak(data, tidigare, namn, conn)
         conn.execute(
             """INSERT INTO modelljobb (uuid, beskrivning, projekt, agare, endpoint, host,
@@ -280,7 +300,11 @@ def spara(uuid: str, data: dict) -> dict:
                 nu if fjarr and fjarr.get("lage") == "vantar" else None,
             ),
         )
-        utlaning = fjarrjobb.lan_efter_rapport(conn, uuid, fjarr, data["klar"])
+        utlaning, andringar = fjarrjobb.lan_efter_rapport(conn, uuid, fjarr, data["klar"])
+        if andringar:
+            fjarr = _ratt_skal({**fjarr, **andringar})
+            conn.execute("UPDATE modelljobb SET fjarr = ? WHERE uuid = ?",
+                         (json.dumps(fjarr, ensure_ascii=False), uuid))
     jobb = _svar(uuid, fjarr, utlaning)
     modelljobb_notis.efter_rapport(jobb, var_klar=bool(tidigare and tidigare["klar"]))
     return jobb

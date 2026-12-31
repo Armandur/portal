@@ -9,7 +9,7 @@ Rasmus begärt, och klienten läser det i svaret på sin nästa rapport.
 import sqlite3
 import time
 
-from app import datorer, lan
+from app import datorer, kortid, lan
 from app.database import _ensure_column, get_conn
 
 # Gäller när en adress eller en klient inte säger vilken dator den menar.
@@ -45,6 +45,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
     datorer.init_schema(conn)
     conn.executescript(_SCHEMA)
     lan.init_schema(conn)
+    kortid.init_schema(conn)
     # När jobbet först stod i kö. Turordningen räknar väntetiden härifrån.
     _ensure_column(conn, "modelljobb", "vantat_fran", "REAL")
     _ensure_column(conn, "modelljobb", "fjarr", "TEXT")
@@ -108,10 +109,10 @@ def begar_avbrott(uuid: str) -> bool:
     return cur.rowcount > 0
 
 
-def lan_efter_rapport(conn: sqlite3.Connection, uuid: str, fjarr: dict | None, klar: bool) -> dict | None:
+def lan_efter_rapport(conn: sqlite3.Connection, uuid: str, fjarr: dict | None,
+                      klar: bool) -> tuple[dict | None, dict]:
     """Förnyar, beviljar eller släpper jobbets lån under rapportens skrivlås."""
-    dator = (fjarr or {}).get("dator")
-    return lan.rapport(conn, uuid, fjarr, klar, brytare(dator)["pa"] if dator else False,
+    return lan.rapport(conn, uuid, fjarr, klar, lambda dator: brytare(dator)["pa"],
                        KO_TYST_SEKUNDER, AVSLUTAT_TYST_SEKUNDER)
 
 

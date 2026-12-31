@@ -215,6 +215,7 @@ function mjJobbNod(j) {
         : `${j.klar ? "tog" : fjVantar(j) ? "i kön" : "pågått"} ${mjTid(j.tid)}`, `senast hört ${mjTid(j.sedan)} sedan`]
         .filter(Boolean).join(" · ")),
     varningar.map((v) => mjEl("p", "varning", v)),
+    j.fjarr && fjSkal(j),
     fjVantar(j) ? fjOrsak(j) : j.spar.map((s) => mjSpar(s, Boolean(j.fjarr) && j.overgivet)),
     j.fjarr && fjGpu(j),
     prompter.length > 0 && mjUtfallbar(`prompt-${j.uuid}`, "Prompt",
