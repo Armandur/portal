@@ -176,12 +176,12 @@ class HemmakravTest(unittest.TestCase):
         with patch.object(hemmakrav, "_i_bakgrunden", lambda fn, *a: None):
             self._nekas("portalen kontrollerar den")
 
-    def test_urkopplad_i_registret_som_standard(self):
+    def test_inkopplad_i_registret(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("ny_datorer", datorer.__file__)
         ny = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ny)
-        self.assertIn(LT, ny.URKOPPLADE)
+        self.assertNotIn(LT, ny.URKOPPLADE)
 
     def test_bara_processorjobb_och_ingen_ssh_fran_sidan(self):
         kort = self._kort()[LT]

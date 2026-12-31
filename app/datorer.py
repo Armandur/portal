@@ -19,7 +19,7 @@ RESERV = "ubuntu-ai"
 
 # Datorer som koden beskriver men som inte är inkopplade. Ta bort namnet här
 # för att koppla in datorn. Brytaren är ändå av tills Rasmus slår på den.
-URKOPPLADE: set[str] = {"rasmus-laptop3"}
+URKOPPLADE: set[str] = set()
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS datorer (
