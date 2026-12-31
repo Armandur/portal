@@ -1,6 +1,8 @@
 """ntfy-notiser för modelljobb: klart, avbrutet, tyst och övergivet.
 
 Bara jobb som har pågått längre än gränsen ger notiser, så korta prov tiger.
+Fjärrjobb ger aldrig notiser. De är hundratals per dygn, och agenten som
+startade jobbet får svaret själv.
 Portalen skickar en notis per övergång och sparar den i jobbraden. Det blir
 alltså ingen ny notis vid varje rapport eller kontroll. Klart och avbrutet
 upptäcks när klienten rapporterar. Tyst och övergivet kan bara upptäckas
@@ -107,17 +109,16 @@ def _skicka(jobb: dict, lage: str) -> None:
     _i_bakgrunden(_posta, *meddelande(jobb, lage))
 
 
-def _langt_nog(jobb: dict) -> bool:
-    return jobb["notis"] and jobb["tid"] >= config.MODELLJOBB_NOTIS_EFTER_MIN * 60
+def _ger_notis(jobb: dict) -> bool:
+    return jobb["notis"] and not jobb.get("fjarr") and jobb["tid"] >= config.MODELLJOBB_NOTIS_EFTER_MIN * 60
 
 
 def efter_rapport(jobb: dict, var_klar: bool) -> None:
     """Anropas efter varje PUT med jobbets nya läge."""
-    if not _langt_nog(jobb):
+    if not _ger_notis(jobb):
         return
     if jobb["klar"] and not var_klar:
-        avbrutet = (any(f["text"].startswith(AVBROTS) for f in jobb["fel"])
-                    or jobb.get("fjarr", {}).get("lage") in ("fel", "avbrutet"))
+        avbrutet = any(f["text"].startswith(AVBROTS) for f in jobb["fel"])
         _skicka(jobb, "fel" if avbrutet else "klar")
     elif not jobb["klar"] and jobb["notis_lage"] in ("tyst", "overgivet"):
         _skicka(jobb, "igang")
@@ -130,7 +131,7 @@ def kontrollera() -> int:
     antal = 0
     jobben = modelljobb.lista()
     for jobb in jobben["pagaende"] + jobben["avslutade"]:
-        if jobb["klar"] or not _langt_nog(jobb):
+        if jobb["klar"] or not _ger_notis(jobb):
             continue
         lage = "overgivet" if jobb["overgivet"] else "tyst" if jobb["tyst"] else None
         if lage and jobb["notis_lage"] != lage:

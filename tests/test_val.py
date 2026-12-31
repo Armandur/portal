@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import config, datorer, lan, modelljobb, ollama
+from app import config, datorer, egenlast, lan, modelljobb, ollama
 from app import database as db
 from app.main import app
 
@@ -30,6 +30,10 @@ class ValTest(unittest.TestCase):
         koppla = patch.object(datorer, "URKOPPLADE", set() if self.inkopplad else {UB})
         koppla.start()
         self.addCleanup(koppla.stop)
+        # Proven får inte bero på hur belastad datorn är som kör dem.
+        lugn = patch.object(egenlast, "las", lambda: (0.0, 64.0))
+        lugn.start()
+        self.addCleanup(lugn.stop)
         modelljobb.init_schema()
         self.client = TestClient(app)
         self._brytare(D3, True)
