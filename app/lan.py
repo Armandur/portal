@@ -24,7 +24,7 @@ import logging
 import sqlite3
 import time
 
-from app import datorer, kortid, ollama, val
+from app import datorer, egenlast, kortid, ollama, val
 
 logger = logging.getLogger(__name__)
 
@@ -214,6 +214,7 @@ def _prova(conn, uuid: str, krav: dict, lista: dict, nu: float,
     for namn, d in lista.items():
         ledigt[namn], vilka[namn] = _ledigt(conn, namn, d["tak"], nu, tyst)
         annan[namn] = _annans_ansprak(conn, namn)
+        egenlast.begransa(namn, ledigt[namn])
     upptagna = {n for n, agare in annan.items() if agare}
     reserverat = val.placera(_ko(conn, uuid, lista, nu, ko_tyst), lista, ledigt, upptagna,
                              FORBIGANG_SEKUNDER)
@@ -223,11 +224,15 @@ def _prova(conn, uuid: str, krav: dict, lista: dict, nu: float,
     if passar:
         tider = kortid.medianer(conn, krav["sort"])
         vald, skal = val.valj(passar, lista, tider)
-        andra = [n for n in mojliga if n not in passar and n not in reserverat]
+        andra = [n for n in mojliga if n not in passar and n not in reserverat
+                 and not egenlast.hinder(n, vill["minne_gb"])]
         vanta = _hellre_vanta(conn, vald, andra, vill, ledigt, tider, nu)
         return (None, None, vanta) if vanta else (vald, skal, None)
-    hinder = []
+    hinder, orkar_inte = [], []
     for namn in kan:
+        if nu_hinder := egenlast.hinder(namn, vill["minne_gb"]):
+            orkar_inte.append(nu_hinder)
+            continue
         if namn not in mojliga:
             text = f"{annan[namn]} har anspråk på {namn}"
         else:
@@ -241,7 +246,8 @@ def _prova(conn, uuid: str, krav: dict, lista: dict, nu: float,
             if len(kan) > 1:
                 text = f"{namn}: {text}"
         hinder.append(text)
-    return None, None, "; ".join(hinder)
+    # Först, eftersom klienten kapar en lång väntetext.
+    return None, None, "; ".join(orkar_inte + hinder)
 
 
 def _upsert(conn, uuid: str, dator: str, vill: dict, nu: float) -> None:
@@ -310,6 +316,9 @@ def rapport(conn: sqlite3.Connection, uuid: str, fjarr: dict | None, klar: bool,
         return None, {}
     # Ett beviljat jobb byter inte dator så länge den får ta jobbet.
     vald = har["dator"] if har and har["dator"] in kan else None
+    # Ett lån som inte har börjat användas lämnas tillbaka när datorn inte orkar.
+    if vald and egenlast.hinder(vald, vill["minne_gb"]):
+        vald = None
     if har and not vald:
         slapp(conn, uuid)
     nekad = val.nekad(krav, lista) if flera else val.for_stort(
@@ -363,4 +372,5 @@ def oversikt(conn: sqlite3.Connection, dator: dict, tyst: int) -> dict | None:
                   for r in _aktiva(conn, dator["namn"], nu)]
     lanat = {r: min(hogst[r], sum(x[r] for x in lantagare)) for r in RESURSER}
     return {"tak": hogst, "lanat": lanat, "lantagare": lantagare,
-            "fria_karnor": max(0, (dator["karnor"] or 0) - hogst["karnor"])}
+            "fria_karnor": max(0, (dator["karnor"] or 0) - hogst["karnor"]),
+            "hinder": egenlast.hinder(dator["namn"])}

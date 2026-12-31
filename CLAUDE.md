@@ -100,6 +100,9 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   funktioner utan databas och klocka. Ingen språkmodell. `lan.py` anropar dem
   under rapportens skrivlås. `app/kortid.py` sparar tidigare körtider per sort
   och dator. Prov i `tests/test_val.py`, som går via routerna.
+- `app/egenlast.py` - belastning och ledigt minne på ubuntu-ai, där portalen
+  kör. Är gränsen nådd får inget jobb nytt lån där, och väntetexten och kortet
+  säger varför. Gränserna är desamma som i fjarrjobbs `datorer.toml`.
 - `app/datorer.py` - datorregistret (tabellen `datorer`). **Koden är
   sanningen:** `_DATORER` skrivs in vid start, och ingen route får lägga till
   en dator eller ändra ssh-alias, maskinvara, tillåten data eller om den tar
