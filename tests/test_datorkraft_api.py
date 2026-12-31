@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import anropsraknare, config, modelljobb, ollama
+from app import datorer, anropsraknare, config, modelljobb, ollama
 from app import database as db
 from app.main import app
 
@@ -19,6 +19,9 @@ D3 = "rasmus-dator3"
 
 class _Bas(unittest.TestCase):
     def setUp(self):
+        koppla = patch.object(datorer, "URKOPPLADE", {datorer.RESERV})
+        koppla.start()
+        self.addCleanup(koppla.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.original = (db.DB_PATH, config.MODELLJOBB_DIR)
         db.DB_PATH = Path(self.tmp.name) / "portal.db"

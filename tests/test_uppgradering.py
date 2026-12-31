@@ -7,13 +7,16 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import config, delningar, ledger, modelljobb_notis
+from app import datorer, config, delningar, ledger, modelljobb_notis
 from app import database as db
 from app.main import app
 
 
 class UppgraderingTest(unittest.TestCase):
     def setUp(self):
+        koppla = patch.object(datorer, "URKOPPLADE", {datorer.RESERV})
+        koppla.start()
+        self.addCleanup(koppla.stop)
         self.tmp = tempfile.TemporaryDirectory()
         rot = Path(self.tmp.name)
         for patchning in (
