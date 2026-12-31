@@ -67,6 +67,7 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   övergång (`notis_lage` i jobbraden). Tyst och övergivet hittas av en
   vakttråd som går varje minut. Token läses från `~/.config/portal/ntfy.env`
   via `EnvironmentFile` i unit-filen. Saknas den skickas inga notiser.
+  Fjärrjobb ger aldrig notiser.
   Routes i `app/routes/modelljobb.py`, jobbkorten i `static/modelljobb.js` och
   `modelljobb.css`.
 - `app/fjarrjobb.py` - fjärrjobb, alltså modelljobb med fältet `fjarr` (från

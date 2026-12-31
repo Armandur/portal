@@ -54,6 +54,14 @@ class NotisTest(unittest.TestCase):
         self.assertEqual(svar.status_code, 200, svar.text)
         return svar.json()
 
+    def test_fjarrjobb_ger_inga_notiser(self):
+        fjarr = {"dator": "rasmus-dator3", "lage": "kor"}
+        self._put(fjarr=fjarr)
+        self._tysta(3600)
+        notis.kontrollera()
+        self._put(fjarr={**fjarr, "lage": "fel"}, klar=True)
+        self.assertEqual(self.skickat, [])
+
     def _tysta(self, sekunder):
         with db.get_conn() as conn:
             conn.execute("UPDATE modelljobb SET senast = ?", (time.time() - sekunder,))

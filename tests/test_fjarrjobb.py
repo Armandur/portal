@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import config, datorlage, fjarrjobb, modelljobb, modelljobb_notis, ollama
+from app import config, datorlage, fjarrjobb, modelljobb, ollama
 from app import database as db
 from app.main import app
 
@@ -220,12 +220,6 @@ class FjarrjobbRouteTest(unittest.TestCase):
         for origin in FRAMMANDE:
             self._avbryt("jobb-kor", kod=403, headers={"Origin": origin})
         self.assertFalse(self._styr("jobb-kor", lage="kor")["avbryt"])
-
-    def test_avbrutet_jobb_ger_inte_notisen_klart(self):
-        nu = time.time()
-        with patch.object(modelljobb_notis, "_skicka") as skicka:
-            self._put(fjarr=_fjarr(lage="avbrutet"), klar=True, start=nu - 600, skickad=nu)
-        self.assertEqual(skicka.call_args.args[1], "fel")
 
     # --- datorns läge ---
 

@@ -4,11 +4,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from app import config, modelljobb, modelljobb_notis, ollama
+from app import config, modelljobb, ollama
 from app import database as db
 from app.main import app
 
@@ -61,15 +60,6 @@ class TystaFjarrjobbTest(unittest.TestCase):
         self.assertEqual((jobb["tyst"], jobb["overgivet"]), (True, False))
         self._tysta("jobb-vanligt", modelljobb.OVERGIVET_SEKUNDER + 60)
         self.assertIn("jobb-vanligt", self._lista("avslutade"))
-
-    def test_notis_nar_fjarrjobbet_overges(self):
-        self._put("jobb-fjarr")
-        with db.get_conn() as conn:
-            conn.execute("UPDATE modelljobb SET start = ?", (time.time() - 900,))
-        self._tysta("jobb-fjarr", 6 * 60)
-        with patch.object(modelljobb_notis, "_skicka") as skicka:
-            self.assertEqual(modelljobb_notis.kontrollera(), 1)
-        self.assertEqual(skicka.call_args.args[1], "overgivet")
 
 
 if __name__ == "__main__":
