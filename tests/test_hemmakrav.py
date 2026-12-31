@@ -1,4 +1,4 @@
-"""Laptopen får bara lån när den är hemma, laddar och har varit låst i tio minuter.
+"""Laptopen får bara lån när den är hemma, laddar och inte är i vänteläge.
 
 Proven går via routerna. tailscale och ssh är utbytta, allt annat är portalens egen kod.
 """
@@ -18,7 +18,7 @@ RELA = "pong from rasmus-laptop3 (100.100.2.69) via DERP(hel) in 40ms\n"
 
 class HemmakravTest(unittest.TestCase):
     ping = HEMMA
-    strom, vila, las, minuter = 1, 507, 0, 45
+    strom, vila, extra = 1, 507, ""
 
     tearDown = test_val.ValTest.tearDown
     _brytare = test_val.ValTest._brytare
@@ -53,7 +53,7 @@ class HemmakravTest(unittest.TestCase):
         self.fragor.append(kommando[0])
         if kommando[0] == "tailscale":
             return subprocess.CompletedProcess(kommando, 0, self.ping, "")
-        ut = f"strom={self.strom}\nvila={self.vila}\nsession=1 las={self.las} minuter={self.minuter}\n"
+        ut = f"strom={self.strom}\nvila={self.vila}\n{self.extra}"
         return subprocess.CompletedProcess(kommando, 0, ut.encode(), b"")
 
     def _laptop(self, uuid="jobb-aaaa", **k):
@@ -97,13 +97,18 @@ class HemmakravTest(unittest.TestCase):
         self.vila = 506
         self._nekas("den är i vänteläge")
 
-    def test_olast(self):
-        self.las = 1
-        self._nekas("den är inte låst, så Rasmus kan använda den")
+    def test_upplast_dator_ger_lan(self):
+        # Så svarar en upplåst laptop som används. Frågan får inte ens titta på lås.
+        self.extra = "session=1 las=1 minuter=-1\n"
+        self.assertTrue(self._laptop()["beviljat"])
+        self.assertIsNone(self._kort()[LT]["lan"]["hoppas_over"])
+        for ord_ in ("WTS", "LogonUI", "explorer"):
+            self.assertNotIn(ord_, hemmakrav.PS)
 
-    def test_nyss_last(self):
-        self.minuter = 9
-        self._nekas("den har inte varit låst i 10 minuter")
+    def test_olasligt_svar(self):
+        self.strom = ""
+        self.vila = ""
+        self._nekas("det går inte att se hur den mår")
 
     def test_ssh_som_hanger(self):
         def hang(kommando, **k):
@@ -124,14 +129,14 @@ class HemmakravTest(unittest.TestCase):
 
     def test_brutet_krav_tar_tillbaka_ett_lan_som_inte_borjat(self):
         self.assertTrue(self._laptop()["beviljat"])
-        self.las, self.klocka = 1, self.klocka + hemmakrav.JA_SEKUNDER
+        self.strom, self.klocka = 0, self.klocka + hemmakrav.JA_SEKUNDER
         self.assertFalse(self._laptop()["beviljat"])
         self.assertEqual(self._lanen(), {})
 
     def test_brutet_krav_under_jobbet_flyttar_jobbet(self):
         self._laptop()
         self._put("jobb-aaaa", kan=[LT, UB], lage="kor", dator=LT)
-        self.las, self.klocka = 1, self.klocka + hemmakrav.JA_SEKUNDER
+        self.strom, self.klocka = 0, self.klocka + hemmakrav.JA_SEKUNDER
         # Klienten har avbrutit och ställt jobbet i kön igen.
         self.assertEqual(self._lan("jobb-aaaa", kan=[LT, UB], utom=[LT])["dator"], UB)
         self.assertEqual(self._lanen(), {"jobb-aaaa": UB})

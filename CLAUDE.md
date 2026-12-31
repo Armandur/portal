@@ -105,7 +105,7 @@ portar/tjänster som körs. Kör själv på port 8890 (host 0.0.0.0).
   kör. Är gränsen nådd får inget jobb nytt lån där, och väntetexten och kortet
   säger varför. Gränserna är desamma som i fjarrjobbs `datorer.toml`.
 - `app/hemmakrav.py` - kraven för en dator som lämnar hemmet (rasmus-laptop3):
-  hemma, laddare ansluten och låst i tio minuter. Frågar i bakgrunden, aldrig
+  hemma, laddare ansluten och inte i vänteläge. Frågar i bakgrunden, aldrig
   under skrivlåset, och bara när ett jobb kan använda datorn eller kortet
   visas med brytaren på. Ett nej gäller i fyra minuter, så frågorna inte håller
   datorn vaken. `lan.py` anropar den på samma ställen som `egenlast`. Samma
